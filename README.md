@@ -4,9 +4,9 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Three development quality gates for [opencode](https://opencode.ai) v2 as a standalone product repo — **req-gate** (the entry gate), **goal-gate** (the goal qualification gate) and **review-loop** (the exit loop). Extracted from [guangbin79/dotfiles](https://github.com/guangbin79/dotfiles): symlink-deployed plugins with builtin-only imports (`node:*` only), plus their companion commands, hooks, CLI and tests.
+Three development quality gates for [opencode](https://opencode.ai) v2 as a standalone product repo — **req-gate** (the entry gate), **goal-gate** (the goal qualification gate) and **review-loop** (the exit loop) — plus **recall-check**, the post-write code-recall self-check. Extracted from [guangbin79/dotfiles](https://github.com/guangbin79/dotfiles): symlink-deployed plugins with builtin-only imports (`node:*` only), plus their companion commands, hooks, CLI and tests.
 
-> **Super Agent pillars**: this repo is the quality supervision gate pillar (req-gate entry gate + goal-gate goal qualification + review-loop exit loop). The other two: [opencode-agora](https://github.com/guangbin79/opencode-agora) (dispatch Router) · [silicon-memory](https://github.com/guangbin79/silicon-memory) (memory/state separation). Together they form the super agent implementation.
+> **Super Agent pillars**: this repo is the quality supervision gate pillar (req-gate entry gate + goal-gate goal qualification + review-loop exit loop + recall-check post-write self-check). The other two: [opencode-agora](https://github.com/guangbin79/opencode-agora) (dispatch Router) · [silicon-memory](https://github.com/guangbin79/silicon-memory) (memory/state separation). Together they form the super agent implementation.
 
 ## Quick Start
 
@@ -18,15 +18,16 @@ cd coding-gates
 ./install.sh req-gate      # deploys 3 symlinks
 ./install.sh review-loop   # deploys 2 symlinks
 ./install.sh goal-gate     # deploys 1 symlink
+./install.sh recall-check  # deploys 1 symlink
 ```
 
 No args or a bad arg prints usage and exits non-zero. Guard discipline: a target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」 and exit 1 — your existing tooling is never clobbered. Targets pointing into this repo, or missing ones, are (re-)linked idempotently. Restart opencode (or reload plugins) after installing.
 
-## The Three Gates
+## Components
 
 **req-gate — the entry gate.** An `execute.before` plugin: the session's first product edit/write is blocked until a requirement-gate record exists at `<TMPDIR||/tmp>/opencode/req-gate/<sessionID>.md` (out-of-repo, so worktrees stay clean). The record is your acceptance criteria, written before code: one of `PASS(trivial)` (≤1 file, ≤20 lines), `PASS` (executable acceptance list) or `ESCALATE`. Before a full `PASS` lands, a zero-shared critique step (2026-11-21) runs: draft a 2-3 line approach, recall similar incident memories as hints, then a critic subagent challenges the list and the approach (exactly one round; critical findings must be fixed), recorded as a `CRITIC: PASS/REVISED/SKIPPED` line. Companions: the `req-check` CLI (cross-checks `docs/reqs/scratch.md` entries against `Req:` tags in code) and the `/req-gate` command.
 
-**review-loop — the exit loop.** A completion plugin: when the session just made product edits after its last review, the next idle nudges the agent to run `/review-loop` — judge → review → fix → green gate → re-review → report. On startup `ensureHooks` idempotently configures `core.hooksPath` (only when unset) so post-commit stamping works without deploying hooks. Companions: post-commit/post-checkout/pre-push hooks, the `/review-loop` command, the knowledge module (`review-loop/module/review-loop.md`) and the e2e suite. The `.review-loop/.last-reviewed` anchor doubles as the open review contract that [opencode-agora](https://github.com/guangbin79/opencode-agora) checks at `done` and re-checks before merge.
+**review-loop — the exit loop.** A completion plugin: when the session just made product edits after its last review, the next idle nudges the agent to run `/review-loop` — judge → review → fix → green gate → re-review → report. On startup `ensureHooks` idempotently configures `core.hooksPath` (only when unset) so post-commit stamping works without deploying hooks. Companions: post-commit/post-checkout/pre-push hooks, the `/review-loop` command, the knowledge module (`review-loop/module/review-loop.md`) and the e2e suite. The `.review-loop/.last-reviewed` anchor and the `.review-base` review-chain root (maintained in the same round — it proves coverage from the task's start) together form the open review contract that [opencode-agora](https://github.com/guangbin79/opencode-agora) checks at `done` and re-checks before merge.
 
 **goal-gate — the goal qualification gate.** Runs before the dispatch chain: a commanding session about to dispatch, or a session receiving an issue-style unshaped external goal, passes three checks — achievable (survey the live environment envelope on the spot, never judge from memory), verifiable (mechanically decidable acceptance) and two-level closure (goal → sub-goal → leaf task inside a three-layer tree; below layer 3 is the executor's space). Structure is source of truth + thin binding: `goal-gate/module/goal-gate.md` holds the harness-agnostic criteria (bindings reference it, never copy), `goal-gate/opencode/SKILL.md` binds the slots to this environment, and the issue-agent references the criteria source via PROTOCOL. Over-limit complexity goes back to the goal source (in-band question, or async drafted clarification/split) — never force-split deeper.
 
@@ -42,6 +43,7 @@ No args or a bad arg prints usage and exits non-zero. Guard discipline: a target
 | review-loop | `~/.config/opencode/plugins/review-loop-trigger.ts` | `review-loop/review-loop-trigger.ts` |
 | review-loop | `~/.config/opencode/commands/review-loop.md` | `review-loop/command/review-loop.md` |
 | goal-gate | `~/.config/opencode/skills/goal-gate` | `goal-gate/opencode` |
+| recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
 
 Hooks are not deployed: the review-loop plugin self-configures `core.hooksPath` to its artifact root, which since the 2026-11-08 extraction resolves inside this repo (`review-loop/hooks`, beside the plugin). Legacy `review-loop/install.sh` (enroll/unenroll/audit helpers) now wires from this repo too.
 
@@ -75,7 +77,7 @@ The sandbox test runs the installer under a throwaway `HOME` (mktemp) and assert
 
 **How do I update?** `git pull` and re-run `./install.sh <target>` — deployment is by symlink to this repo, so a pull is enough; the installer just refreshes links (idempotent).
 
-**How do I uninstall?** Delete the six symlinks from the table above (and optionally `git config --unset core.hooksPath` in repos where it points into this checkout, plus the `.review-loop/` marker). Or set the two `*_OFF` switches for a soft disable.
+**How do I uninstall?** Delete the seven symlinks from the table above (and optionally `git config --unset core.hooksPath` in repos where it points into this checkout, plus the `.review-loop/` marker). Or set the two `*_OFF` switches for a soft disable.
 
 **Does it still need dotfiles?** No. The 2026-11-08 extraction made the artifact root self-locating inside this repo; the `~/.dotfiles` fallback only remains for legacy dotfiles-era layouts.
 
