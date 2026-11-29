@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-前置：[opencode](https://opencode.ai) v2、`bash`、`git`。
+前置：[opencode](https://opencode.ai) v2、`bash`、`git`。review-loop 评审矩阵选配 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md)——不装则终闸零共享评审照常，ocr 快筛与「ocr 干净」豁免不可用；`./install.sh review-loop` 探测到缺失件时 stderr 提示安装方法（不拦不代装）。
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git

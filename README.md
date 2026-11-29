@@ -10,7 +10,7 @@ Three development quality gates for [opencode](https://opencode.ai) v2 as a stan
 
 ## Quick Start
 
-Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`.
+Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. The review-loop review matrix optionally pairs with [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md): without it the final gate still runs its zero-shared review as usual, but the ocr quick screen and the 「ocr clean」 exemption are unavailable — `./install.sh review-loop` detects the missing pieces and prints an install hint to stderr (never blocks, never installs).
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git

@@ -20,7 +20,8 @@ points_into_repo() {
 SBX="$(mktemp -d)"
 SBX2="$(mktemp -d)"
 SBX3="$(mktemp -d)"
-trap 'rm -rf "$SBX" "$SBX2" "$SBX3"' EXIT
+SBX4="$(mktemp -d)"
+trap 'rm -rf "$SBX" "$SBX2" "$SBX3" "$SBX4"' EXIT
 
 # ---- 1. req-gate 沙箱部署：退出 0，三 symlink 存在且落在本仓 ----
 if HOME="$SBX" bash "$REPO/install.sh" req-gate >/dev/null 2>&1; then
@@ -105,6 +106,25 @@ if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '拒绝覆盖'; then
   pass
 else
   fail "goal-gate 异源目标拒绝覆盖 (rc=$rc)"
+fi
+
+# ---- 6. review-loop OpenCodeReview 前置探测：缺失 stderr 提示不拦，补齐即静默 ----
+# PATH 收窄隔离真机 /usr/local/bin/ocr；空沙箱＝ocr CLI 与插件文件均缺
+out="$(PATH="/usr/bin:/bin" HOME="$SBX4" bash "$REPO/install.sh" review-loop 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'OpenCodeReview'; then
+  pass
+else
+  fail "review-loop 缺失 OpenCodeReview 提示不拦 (rc=$rc)"
+fi
+mkdir -p "$SBX4/stubbin" "$SBX4/.config/opencode/plugins"
+printf '#!/usr/bin/env bash\n' > "$SBX4/stubbin/ocr"
+chmod +x "$SBX4/stubbin/ocr"
+echo stub > "$SBX4/.config/opencode/plugins/open-code-review.ts"
+out="$(PATH="$SBX4/stubbin:/usr/bin:/bin" HOME="$SBX4" bash "$REPO/install.sh" review-loop 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -q 'OpenCodeReview'; then
+  pass
+else
+  fail "review-loop 补齐 OpenCodeReview 后静默 (rc=$rc)"
 fi
 
 echo "passed=$passed failed=$failed"

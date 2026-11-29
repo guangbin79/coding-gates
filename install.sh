@@ -3,6 +3,7 @@
 # 四目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
+# review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
 set -euo pipefail
 
 usage() {
@@ -35,6 +36,22 @@ link() {
   ln -sfn "$src" "$dest"
 }
 
+# ocr_hint：探测 OpenCodeReview 前置件（ocr CLI＋~/.config/opencode/plugins/open-code-review.ts），
+# 缺任一件向 stderr 打缺失清单与安装指引；恒返回 0——不代装、不拦截（仅 review-loop 分支调用）。
+ocr_hint() {
+  local missing=""
+  command -v ocr >/dev/null 2>&1 || missing="ocr CLI"
+  [ -e "$HOME/.config/opencode/plugins/open-code-review.ts" ] || missing="${missing:+$missing、}~/.config/opencode/plugins/open-code-review.ts"
+  [ -n "$missing" ] || return 0
+  cat >&2 <<EOF
+提示：未检测到 OpenCodeReview（缺失：$missing）——review-loop 评审矩阵的 ocr_review 快筛与「ocr 干净」豁免不可用（终闸不受影响）。安装（上游文档 https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md）：
+  npm install -g @alibaba-group/open-code-review
+  curl -fsSL https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/opencode/open-code-review.ts -o ~/.config/opencode/plugins/open-code-review.ts
+  cd ~/.config/opencode && npm install @opencode-ai/plugin @opencode/plugin@beta
+EOF
+  return 0
+}
+
 case "$1" in
   req-gate)
     link "$PLUGINS/req-gate-enforcer.ts" "$REPO/req-gate/req-gate-enforcer.ts"
@@ -45,6 +62,7 @@ case "$1" in
     # hooks 不部署：插件启动自检 ensureHooks 幂等自动配 core.hooksPath
     link "$PLUGINS/review-loop-trigger.ts" "$REPO/review-loop/review-loop-trigger.ts"
     link "$COMMANDS/review-loop.md" "$REPO/review-loop/command/review-loop.md"
+    ocr_hint
     ;;
   goal-gate)
     link "$SKILLS/goal-gate" "$REPO/goal-gate/opencode"
