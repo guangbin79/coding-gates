@@ -1,0 +1,47 @@
+diff --git a/src/date-range.ts b/src/date-range.ts
+new file mode 100644
+index 0000000..f7be95f
+--- /dev/null
++++ b/src/date-range.ts
+@@ -0,0 +1,41 @@
++// Date-range helpers for the reporting schedule. Inputs are date-only
++// ISO strings like "2026-11-28"; range endpoints are inclusive.
++
++const MS_PER_DAY = 86_400_000;
++
++export interface DateRange {
++  start: string; // inclusive
++  end: string; // inclusive
++}
++
++export function parseDate(iso: string): Date {
++  const d = new Date(iso);
++  if (Number.isNaN(d.getTime())) {
++    throw new Error(`invalid ISO date: ${iso}`);
++  }
++  return d;
++}
++
++export function daysInclusive(range: DateRange): number {
++  const start = parseDate(range.start);
++  const end = parseDate(range.end);
++  const diffDays = (end.getTime() - start.getTime()) / MS_PER_DAY;
++  if (diffDays < 0) {
++    throw new Error(`end before start: ${range.end} < ${range.start}`);
++  }
++  return diffDays + 1;
++}
++
++export function eachDay(range: DateRange): string[] {
++  const start = parseDate(range.start);
++  const total = daysInclusive(range);
++  const days: string[] = [];
++  for (let i = 0; i < total; i++) {
++    days.push(new Date(start.getTime() + i * MS_PER_DAY).toISOString().slice(0, 10));
++  }
++  return days;
++}
++
++export function overlaps(a: DateRange, b: DateRange): boolean {
++  return parseDate(a.start) <= parseDate(b.end) && parseDate(b.start) <= parseDate(a.end);
++}

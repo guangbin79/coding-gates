@@ -1,0 +1,27 @@
+diff --git a/src/report-export.ts b/src/report-export.ts
+new file mode 100644
+index 0000000..0be71fe
+--- /dev/null
++++ b/src/report-export.ts
+@@ -0,0 +1,21 @@
++// Report data export used by the scheduled digest job.
++
++export type ExportFormat = "csv" | "json";
++
++export interface Row {
++  [column: string]: string | number;
++}
++
++function escapeCsvValue(value: string | number): string {
++  const s = String(value);
++  if (/[",\n]/.test(s)) {
++    return `"${s.replace(/"/g, '""')}"`;
++  }
++  return s;
++}
++
++export function exportData(rows: Row[], columns: string[], format: ExportFormat): string {
++  const header = columns.join(",");
++  const body = rows.map((row) => columns.map((c) => escapeCsvValue(row[c])).join(","));
++  return [header, ...body].join("\n");
++}
