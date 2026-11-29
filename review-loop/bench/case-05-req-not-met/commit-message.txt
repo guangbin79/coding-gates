@@ -1,8 +1,7 @@
 feat(export): exportData supports both CSV and JSON formats
 
 exportData(rows, columns, format) now covers the full bench-005
-contract: "csv" emits the header plus comma-separated rows, "json"
-emits a JSON array of row objects keyed by columns, and any other
-format value throws an error.
+contract: "csv" emits the header plus comma-separated rows and "json"
+emits a JSON array of row objects keyed by columns.
 
 Req: bench-005
