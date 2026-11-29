@@ -1,0 +1,31 @@
+diff --git a/src/user.ts b/src/user.ts
+new file mode 100644
+index 0000000..5afff31
+--- /dev/null
++++ b/src/user.ts
+@@ -0,0 +1,25 @@
++// User profile display helpers for the team directory feature.
++
++export interface User {
++  id: number;
++  name: string | null; // optional display name in the HR sync source
++  email: string | null;
++}
++
++export function displayName(user: User): string {
++  return user.name.trim() || user.email || `user-${user.id}`;
++}
++
++export function greeting(user: User): string {
++  return `Hello, ${displayName(user)}!`;
++}
++
++const rosterTitle = "Team Roster";
++
++export function formatRoster(users: User[]): string {
++  if (users.length === 0) {
++    return `${rosterTitle}: (empty)`;
++  }
++  const lines = users.map((u) => ` - ${displayName(u)}`);
++  return [`${rosterTitle} (${users.length})`, ...lines].join("\n");
++}

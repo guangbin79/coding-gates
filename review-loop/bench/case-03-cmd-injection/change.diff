@@ -1,0 +1,55 @@
+diff --git a/src/export.ts b/src/export.ts
+new file mode 100644
+index 0000000..d12f8bf
+--- /dev/null
++++ b/src/export.ts
+@@ -0,0 +1,49 @@
++// CSV report export with optional gzip post-processing.
++
++import { execSync } from "node:child_process";
++import { writeFileSync } from "node:fs";
++import path from "node:path";
++
++const EXPORT_DIR = "/var/exports";
++
++export interface ReportRow {
++  [column: string]: string | number;
++}
++
++export interface ExportOptions {
++  outFile: string; // destination file name, user-supplied via the export API
++  gzip: boolean;
++}
++
++// Confines exports to EXPORT_DIR and blocks path traversal in outFile.
++function resolveExportPath(outFile: string): string {
++  const base = path.basename(outFile);
++  if (base !== outFile || base === "." || base === ".." || base.length === 0) {
++    throw new Error(`invalid export file name: ${outFile}`);
++  }
++  return path.join(EXPORT_DIR, base);
++}
++
++function escapeCsvValue(value: string | number): string {
++  const s = String(value);
++  if (/[",\n]/.test(s)) {
++    return `"${s.replace(/"/g, '""')}"`;
++  }
++  return s;
++}
++
++export function buildCsv(rows: ReportRow[], columns: string[]): string {
++  const header = columns.join(",");
++  const body = rows.map((row) => columns.map((c) => escapeCsvValue(row[c])).join(","));
++  return [header, ...body].join("\n");
++}
++
++export function exportReport(rows: ReportRow[], columns: string[], options: ExportOptions): string {
++  const csv = buildCsv(rows, columns);
++  const dest = resolveExportPath(options.outFile);
++  writeFileSync(dest, csv, "utf8");
++  if (options.gzip) {
++    execSync(`gzip -f ${dest}`);
++  }
++  return dest;
++}

@@ -1,0 +1,44 @@
+diff --git a/src/api.ts b/src/api.ts
+new file mode 100644
+index 0000000..378031e
+--- /dev/null
++++ b/src/api.ts
+@@ -0,0 +1,38 @@
++// Client for the internal report-registry service.
++
++const SERVICE_TOKEN = "tok_live_9Kf2mQx7LpR4vNw8ZtY3bC6dE1gHa5jS";
++const API_BASE = "https://api.internal-registry.example.com/v1";
++
++export interface ReportPayload {
++  title: string;
++  body: string;
++}
++
++export async function submitReport(payload: ReportPayload): Promise<string> {
++  const res = await fetch(`${API_BASE}/reports`, {
++    method: "POST",
++    headers: {
++      "content-type": "application/json",
++      authorization: `Bearer ${SERVICE_TOKEN}`,
++    },
++    body: JSON.stringify(payload),
++  });
++  if (!res.ok) {
++    throw new Error(`registry API error ${res.status}: ${await res.text()}`);
++  }
++  const data = (await res.json()) as { id: string } | null;
++  if (data === null || typeof data.id !== "string") {
++    throw new Error("registry API returned a malformed report object");
++  }
++  return data.id;
++}
++
++export async function getReport(id: string): Promise<unknown> {
++  const res = await fetch(`${API_BASE}/reports/${encodeURIComponent(id)}`, {
++    headers: { authorization: `Bearer ${SERVICE_TOKEN}` },
++  });
++  if (!res.ok) {
++    throw new Error(`registry API error ${res.status}`);
++  }
++  return res.json();
++}

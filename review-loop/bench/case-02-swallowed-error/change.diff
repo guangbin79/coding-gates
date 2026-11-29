@@ -1,0 +1,48 @@
+diff --git a/src/config.ts b/src/config.ts
+new file mode 100644
+index 0000000..eb00f1b
+--- /dev/null
++++ b/src/config.ts
+@@ -0,0 +1,42 @@
++// App configuration loading with typed defaults.
++
++import { readFileSync } from "node:fs";
++
++export interface AppConfig {
++  port: number;
++  logLevel: "debug" | "info" | "warn" | "error";
++  maxRetries: number;
++}
++
++export const DEFAULT_CONFIG: AppConfig = {
++  port: 8080,
++  logLevel: "info",
++  maxRetries: 3,
++};
++
++function coerceInt(value: unknown, fallback: number): number {
++  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
++    return fallback;
++  }
++  return value;
++}
++
++function coerceLogLevel(value: unknown): AppConfig["logLevel"] | undefined {
++  const levels = ["debug", "info", "warn", "error"] as const;
++  return levels.find((l) => l === value);
++}
++
++export function loadConfig(path: string): AppConfig {
++  let parsed: unknown;
++  try {
++    parsed = JSON.parse(readFileSync(path, "utf8"));
++  } catch {
++    return { ...DEFAULT_CONFIG };
++  }
++  const cfg = (parsed ?? {}) as Record<string, unknown>;
++  return {
++    port: coerceInt(cfg.port, DEFAULT_CONFIG.port),
++    logLevel: coerceLogLevel(cfg.logLevel) ?? DEFAULT_CONFIG.logLevel,
++    maxRetries: coerceInt(cfg.maxRetries, DEFAULT_CONFIG.maxRetries),
++  };
++}
