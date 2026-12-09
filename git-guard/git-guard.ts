@@ -93,7 +93,7 @@ export default {
     // 单片判定：命中返回报错文案，否则空串
     const checkFrag = (frag) => {
       const t = frag.trim();
-      if (!/\bgit\s+(merge|pull|worktree\s+add)\b/.test(t)) return "";
+      if (!/\bgit\s+(merge|pull|worktree\s+add|push)\b/.test(t)) return "";
 
       const flags = new Set(t.split(/\s+/).filter((x) => x.startsWith("-")));
 
@@ -121,6 +121,27 @@ export default {
         }
         if (!WT_NAME_RE.test(name)) {
           return `[git-guard] ${WT_RULE}实际命名：${name}。${KILL}`;
+        }
+      }
+      if (/\bgit\s+push\b/.test(t)) {
+        // 非主支不并主：显式 refspec 直推主干是旁路——并主在主干分支上以 --squash 整合后
+        // 普通 push。src 为空（删远端主干）同拦；HEAD:master 亦拦（无法静态判定当前分支，
+        // 教学改普通形态）。远端特性分支的删除/推送不受影响
+        const toks = t.split(/\s+/);
+        const pi = toks.findIndex((x) => x === "push");
+        let toPrimary = false;
+        for (let i = pi + 1; i < toks.length; i++) {
+          const x = toks[i];
+          if (x.startsWith("-")) continue;
+          if (x.includes(":")) {
+            const c = x.indexOf(":");
+            const src = x.slice(0, c);
+            const dst = x.slice(c + 1);
+            if (/^(master|main)$/.test(dst) && !/^(master|main)$/.test(src)) toPrimary = true;
+          }
+        }
+        if (toPrimary) {
+          return `[git-guard] 非主支不并主（来源 AGENTS.md 开发完成自动评审行）：refspec 直推主干是旁路——并主在主干分支上以 --squash 整合后普通 push。实际命令片段：${t}。${KILL}`;
         }
       }
       return "";

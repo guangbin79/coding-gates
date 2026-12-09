@@ -41,6 +41,9 @@ const blocked = [
   "git commit -m 'added stuff'",     // 非 Conventional Commits
   "git commit -m \"fix bug\"",       // 缺 type: 前缀
   "git commit -am 'updated things'", // 组合旗标 -am 的值同样校验
+  "git push origin wt/feat:master",   // 非主支不并主：refspec 直推主干
+  "git push origin HEAD:master",      // HEAD 形态无法静态判定当前分支，教学改普通形态
+  "git push origin :master",          // 删远端主干
   "git worktree add ../foo",
   "git worktree add /abs/repo__wt-a__12091430",        // 绝对路径
   "git worktree add ../foo/bar__wt-a__12091430",       // 内层斜杠
@@ -75,6 +78,12 @@ const allowed = [
   "git worktree add --detach ../repo__wt-docs-x__12091430",
   "git rebase main",
   "git rebase -i HEAD~3",
+  "git push origin master",
+  "git push origin main",
+  "git push origin wt/feat",              // 推特性分支到同名远端 ✓
+  "git push -u origin wt/feat",
+  "git push --force-with-lease origin master",
+  "git push origin :wt/old",              // 删远端特性分支 ✓
   "git commit -m \"feat(guard): add gate\"",
   "git commit -m \"feat(x): subject\n\nbody line\"",   // 多段消息：全命令面提取，换行不切碎引号
   "git commit -m \"fix: handle edge case\"",
