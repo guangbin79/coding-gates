@@ -35,6 +35,9 @@ const blocked = [
   "cd x && git merge y",             // 复合命令第二段命中
   "echo hi; git merge x",
   "echo a | git pull b",
+  "git commit -m 'added stuff'",     // 非 Conventional Commits
+  "git commit -m \"fix bug\"",       // 缺 type: 前缀
+  "git commit -am 'updated things'", // 组合旗标 -am 的值同样校验
   "git worktree add ../foo",
   "git worktree add /abs/repo__wt-a__12091430",        // 绝对路径
   "git worktree add ../foo/bar__wt-a__12091430",       // 内层斜杠
@@ -68,6 +71,11 @@ const allowed = [
   "git worktree add --detach ../repo__wt-docs-x__12091430",
   "git rebase main",
   "git rebase -i HEAD~3",
+  "git commit -m \"feat(guard): add gate\"",
+  "git commit -m \"fix: handle edge case\"",
+  "git commit --amend",              // 无 -m 复用原 message，fail-open
+  "git commit -F msg.txt",           // 文件载体 fail-open
+  "git revert HEAD",                 // 非 commit 命令面
   "echo hello world",
 ];
 for (const c of allowed) {

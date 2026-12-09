@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# install.sh — coding-gates 开发闸安装器：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto
-# 七目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin。
+# install.sh — coding-gates 开发闸安装器：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard
+# 八目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
 set -euo pipefail
 
 usage() {
-  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto" >&2
+  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard" >&2
   exit 1
 }
 
@@ -78,6 +78,9 @@ case "$1" in
     ;;
   settle-auto)
     link "$PLUGINS/settle-auto.ts" "$REPO/settle-auto/settle-auto.ts"
+    ;;
+  agents-md-guard)
+    link "$PLUGINS/agents-md-guard.ts" "$REPO/agents-md-guard/agents-md-guard.ts"
     ;;
   *) usage ;;
 esac

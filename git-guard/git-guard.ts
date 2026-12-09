@@ -2,7 +2,8 @@
 // bash/shell commands — ①线性历史（禁 merge commit：git merge 须 --ff-only，
 // git pull 须 --rebase/-r/--ff-only；--abort/--quit/--continue 裸 merge 不受限）
 // ②worktree add 形态（../<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[-4位随机]，同级父
-// 目录、禁斜杠）。规则源：AGENTS.md「Git Worktree 铁律」节（历史事故立规）。
+// 目录、禁斜杠）③commit message 规范（英文 Conventional Commits；git 生成的
+// Merge/Revert 豁免）。规则源：AGENTS.md「Git Worktree 铁律」+ Work 仓「Git 与语言」。
 // Pattern copied from genfile-guard.ts / req-gate-enforcer.ts（房屋模式）。
 //
 // 拦截即教学：报错带正确形态与豁免开关，模型被拦一次即学会。
@@ -48,7 +49,7 @@ export default {
     // 单片判定：命中返回报错文案，否则空串
     const checkFrag = (frag) => {
       const t = frag.trim();
-      if (!/\bgit\s+(merge|pull|worktree\s+add)\b/.test(t)) return "";
+      if (!/\bgit\s+(merge|pull|worktree\s+add|commit)\b/.test(t)) return "";
 
       const flags = new Set(t.split(/\s+/).filter((x) => x.startsWith("-")));
 
@@ -62,6 +63,19 @@ export default {
       if (/\bgit\s+pull\b/.test(t)) {
         if (!["--ff-only", "--rebase", "-r", "-h", "--help"].some((f) => flags.has(f))) {
           return `[git-guard] ${LINEAR}实际命令片段：${t}。${KILL}`;
+        }
+      }
+      if (/\bgit\s+commit\b/.test(t)) {
+        // ③ commit message 规范：仅校验 -m/--message 引号或单词值；-F 文件与无 -m
+        //（--amend 复用等）fail-open 不校验（升级条件：出现实际漏拦事故）
+        const om = /(?:^|\s)-\w*m(?:\s+|--)\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(t);
+        const msg = om ? (om[1] ?? om[2] ?? om[3] ?? "") : "";
+        if (
+          msg &&
+          !/^(Merge|Revert)\b/i.test(msg) &&
+          !/^(feat|fix|docs|test|refactor|style|perf|build|ci|chore|revert)(\([^)]*\))?!?:\s?\S/i.test(msg)
+        ) {
+          return `[git-guard] commit message 须英文 Conventional Commits（type(scope)?: subject）：实际「${msg}」。git 生成的 Merge/Revert 豁免。${KILL}`;
         }
       }
       if (/\bgit\s+worktree\s+add\b/.test(t)) {
