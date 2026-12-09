@@ -143,9 +143,9 @@ const ctx: any = {
 };
 const m = await import("$PLUGIN");
 const cleanup = m.default.setup(ctx);
-// before 面：同一回调做门检＋janitor 注册（合规 add 放行并入册）
-ctx.before({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-feat-a__01010101 -b wt/a" } });
-ctx.before({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-fix-b__01010102 -b wt/b" } });
+// before 面：同一回调做门检＋janitor 注册（合规 add 放行并入册；钩子内 await 注册）
+await ctx.before({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-feat-a__01010101 -b wt/a" } });
+await ctx.before({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-fix-b__01010102 -b wt/b" } });
 await sleep(400);
 q.push({ type: "session.execution.succeeded", data: { sessionID: SID } });
 const w1Gone = await poll(() => !existsSync("$W1"));

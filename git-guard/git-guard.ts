@@ -266,7 +266,6 @@ export default {
     // janitor 注册（门检通过才入册——被拦的 add 不进清理视野）
     ctx.tool.hook("execute.before", async (event) => {
       let block = "";
-      let register = false;
       let cmd = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
@@ -283,14 +282,21 @@ export default {
           }
         }
         if (!block) block = checkCommit(cmd);
-        if (!block && /\bgit\s+worktree\s+add\b/.test(cmd) && event?.sessionID) register = true;
+        // janitor 注册 await 进钩子内——钩子上下文丢弃悬空 promise（2026-12-09 实证：
+        // void registerWorktree 在 before/after 两面都静默失效，req-gate 的 await 模式正常）
+        if (!block && /\bgit\s+worktree\s+add\b/.test(cmd) && event?.sessionID) {
+          try {
+            await registerWorktree(event.sessionID, cmd);
+          } catch (e) {
+            logF(`[${new Date().toISOString()}] janitor register error sid=${event?.sessionID}: ${e?.message}`);
+          }
+        }
       } catch (e) {
         // evaluation errors must never mis-block a tool call
         logF(`[${new Date().toISOString()}] error evaluation failed, fail-open: ${e?.message}`);
         return;
       }
       if (block) throw new Error(block);
-      if (register) void registerWorktree(event.sessionID, cmd);
     });
 
     // 空闲门（settle-auto 同款）：回合完成不立即巡检，空闲 ≥IDLE_MIN_MS 才跑
