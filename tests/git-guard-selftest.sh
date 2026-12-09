@@ -21,15 +21,16 @@ cat > "$SCRATCH/behavior.ts" <<EOF
 let cb: any = null;
 const ctx: any = {
   tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
+  // 空事件桩：v2 有订阅循环，立即返回的生成器 + cleanup() 才能让进程净退出
+  event: { subscribe: async function* () { return; } },
 };
 const m = await import("$PLUGIN");
-m.default.setup(ctx);
+const cleanup = m.default.setup(ctx);
 if (typeof cb !== "function") { console.error("execute.before hook not registered"); process.exit(1); }
 const call = (cmd: string, tool = "bash") => cb({ tool, sessionID: "ses_selftest", input: { command: cmd } });
 const blocked = [
   "git merge main",
   "git merge --no-ff feat",
-  "git merge --squash hotfix",
   "git pull origin main",
   "git pull --no-rebase",            // token 精确匹配防子串误判：--no-rebase ≠ --rebase
   "cd x && git merge y",             // 复合命令第二段命中
@@ -55,6 +56,7 @@ for (const c of blocked) {
 }
 const allowed = [
   "git merge --ff-only origin/main",
+  "git merge --squash hotfix",       // squash 整合不产生 merge commit（2026-12-09 用户裁定放行）
   "git merge --abort",
   "git merge --continue",
   "git merge --quit",
@@ -72,6 +74,7 @@ const allowed = [
   "git rebase main",
   "git rebase -i HEAD~3",
   "git commit -m \"feat(guard): add gate\"",
+  "git commit -m \"feat(x): subject\n\nbody line\"",   // 多段消息：全命令面提取，换行不切碎引号
   "git commit -m \"fix: handle edge case\"",
   "git commit --amend",              // 无 -m 复用原 message，fail-open
   "git commit -F msg.txt",           // 文件载体 fail-open
@@ -83,6 +86,7 @@ for (const c of allowed) {
 }
 // 非 bash/shell 工具不拦
 try { await call("git merge x", "edit"); } catch { console.error("non-shell tool gated"); process.exit(5); }
+cleanup();
 console.log("behavior-ok");
 EOF
 if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
@@ -99,6 +103,74 @@ m.default.setup(ctx);
 console.log("off-ok");
 EOF
 if bun run "$SCRATCH/off.ts" >/dev/null 2>&1; then ok "kill switch GIT_GUARD_OFF=1 → 零 hook"; else bad "kill switch 失效"; fi
+
+# ⑥ janitor：真 git 仓——绿态（含纯噪声脏）自动清，真脏 nudge 不清
+export GIT_GUARD_IDLE_MIN_S=0
+export GIT_GUARD_NUDGE_COOLDOWN_S=0
+MAIN="$SCRATCH/main"
+git init -q "$MAIN" && git -C "$MAIN" config user.email t@t && git -C "$MAIN" config user.name t
+echo r > "$MAIN/README.md" && git -C "$MAIN" add README.md && git -C "$MAIN" commit -q -m "chore: init"
+W1="$SCRATCH/main__wt-feat-a__01010101"; W2="$SCRATCH/main__wt-fix-b__01010102"
+git -C "$MAIN" worktree add "$W1" -b wt/a -q
+git -C "$MAIN" worktree add "$W2" -b wt/b -q
+echo a > "$W1/a.txt" && git -C "$W1" add a.txt && git -C "$W1" commit -q -m "feat: a"
+git -C "$MAIN" merge --squash wt/a -q && git -C "$MAIN" commit -q -m "feat: squash a"
+mkdir -p "$W1/.review-loop" && echo e > "$W1/.review-loop/e.md"   # 纯噪声脏：不拦自动清
+echo dirty > "$W2/dirty.txt"                                       # 真脏：nudge 不清
+
+cat > "$SCRATCH/janitor.ts" <<EOF
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const poll = async (f: () => boolean, ms = 5000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (f()) return true; await sleep(30); }
+  return f();
+};
+const { existsSync } = await import("node:fs");
+const { execFileSync } = await import("node:child_process");
+const SID = "ses_janitor";
+const MAIN = "$MAIN";
+const prompts: string[] = [];
+const q: any[] = [];
+const ctx: any = {
+  tool: { hook: (ev: string, f: any) => { if (ev === "execute.after") (ctx as any).after = f; } },
+  session: {
+    get: async () => ({ parentID: null, location: { directory: MAIN } }),
+    prompt: async ({ text }: any) => { prompts.push(text); },
+  },
+  event: { subscribe: async function* () { let i = 0; while (true) { while (i >= q.length) { if ((q as any).closed) return; await sleep(20); } yield q[i++]; } } },
+};
+const m = await import("$PLUGIN");
+const cleanup = m.default.setup(ctx);
+// 复合合规 agent 实际命令形态（../ 相对路径）；add 事件后留注册窗口再触发空闲
+ctx.after({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-feat-a__01010101 -b wt/a" } });
+ctx.after({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-fix-b__01010102 -b wt/b" } });
+await sleep(400);
+q.push({ type: "session.execution.succeeded", data: { sessionID: SID } });
+const w1Gone = await poll(() => !existsSync("$W1"));
+const w2Kept = existsSync("$W2");
+if (!w1Gone) { console.error("janitor did not auto-remove clean worktree"); process.exit(2); }
+if (!w2Kept) { console.error("janitor removed dirty worktree — content loss risk"); process.exit(3); }
+if (!(await poll(() => prompts.length === 1))) { console.error("no janitor nudge for dirty worktree"); process.exit(4); }
+if (!prompts[0].includes("main__wt-fix-b__01010102") || !prompts[0].includes("janitor")) {
+  console.error("nudge missing path/branding: " + prompts[0]); process.exit(5);
+}
+let branchGone = false;
+try { execFileSync("git", ["-C", MAIN, "rev-parse", "--verify", "-q", "refs/heads/wt/a"]); }
+catch { branchGone = true; }
+if (!branchGone) { console.error("branch wt/a not cascade-deleted"); process.exit(6); }
+let branchBKept = true;
+try { execFileSync("git", ["-C", MAIN, "rev-parse", "--verify", "-q", "refs/heads/wt/b"]); }
+catch { branchBKept = false; }
+if (!branchBKept) { console.error("branch wt/b wrongly deleted with dirty worktree"); process.exit(7); }
+(q as any).closed = true;
+cleanup();
+console.log("janitor-ok");
+EOF
+if out="$(bun run "$SCRATCH/janitor.ts" 2>&1)"; then
+  ok "janitor：绿态（纯噪声脏）自动 remove+branch -D，真脏 nudge 不清不动分支"
+else
+  bad "janitor 断言失败: $out"
+fi
 
 echo "----------------------------------------"
 echo "pass=$PASS fail=$FAIL"

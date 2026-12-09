@@ -1,24 +1,36 @@
-// git-guard.ts — OpenCode V2 plugin: enforce the Git Worktree 铁律 reflexes on
-// bash/shell commands — ①线性历史（禁 merge commit：git merge 须 --ff-only，
-// git pull 须 --rebase/-r/--ff-only；--abort/--quit/--continue 裸 merge 不受限）
-// ②worktree add 形态（../<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[-4位随机]，同级父
-// 目录、禁斜杠）③commit message 规范（英文 Conventional Commits；git 生成的
-// Merge/Revert 豁免）。规则源：AGENTS.md「Git Worktree 铁律」+ Work 仓「Git 与语言」。
-// Pattern copied from genfile-guard.ts / req-gate-enforcer.ts（房屋模式）。
+// git-guard.ts — OpenCode V2 plugin: enforce Git reflexes on bash/shell commands
+// ①线性历史：git merge 须 --ff-only 或 --squash（2026-12-09 用户裁定：多 agent 并行
+//   开发以 squash 整合；--abort/--quit/--continue 裸 merge 不受限），git pull 须
+//   --rebase/-r 或 --ff-only ②worktree add 形态：../<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>
+//   [-4位随机]，同级父目录、禁斜杠 ③commit message：英文 Conventional Commits——
+//   全命令面检查（-m 值可跨行，分片会切碎引号误拦，2026-12-09 实证）④worktree janitor：
+//   观测本会话 worktree add，空闲巡检——树净（除自噪声）∧ 分支树与主干 HEAD 树一致
+//   （git diff --quiet，对 squash 鲁棒）→ 自动 remove --force + branch -D（树一致才
+//   -D，零内容丢失）；否则 nudge 催办（30min 冷却）。
+// 规则源：AGENTS.md「Git Worktree 铁律」+ Work 仓「Git 与语言」。
+// Pattern copied from settle-auto.ts / review-loop-trigger.ts（空闲门＋代跑 CLI）。
 //
-// 拦截即教学：报错带正确形态与豁免开关，模型被拦一次即学会。
+// 拦截即教学：报错带正确形态与豁免开关。
 //
-// v1 范围（canary 窄启动，2026-12-09）：只扫 bash/shell 的 command 字符串，按
-// 分行与 ;|& 切片后逐片正则判定。已知缺口：
-// - 引号字符串字面量误命中（如 echo 含 "git merge main" 的文案）→ fail-close
-//   方向（误拦安全），升级条件：实际误拦事故再加引号感知；
-// - 嵌套子壳/别名/函数封装绕过 → fail-open，升级条件：实际绕过事故；
-// - edit/write 文件面不在本闸（req-gate/genfile-guard 各管其面）。
+// 已知缺口（v1）：
+// - janitor 进程内存跟踪——重启清零，重启前创建的 worktree 不再被跟踪（升级方向：
+//   空闲时 git worktree list 全扫＋活跃会话目录排除）；
+// - janitor 主干基线取 main 仓 HEAD——主会话若停在非默认分支，树一致判定基线漂移
+//   （nudge 兜底，不误删）；
+// - 命令文本启发式：引号字面量含违规形态会误拦（fail-close，2026-12-09 sed 实证），
+//   子壳/别名封装可绕过（fail-open）——升级条件：实际事故。
 //
 // Kill switch: GIT_GUARD_OFF=1 → setup 注册零 hook（插件惰性）。
-// GIT_GUARD_DEBUG=1 → 拦截决定落 <TMPDIR||/tmp>/opencode/git-guard/guard-debug.log。
+// GIT_GUARD_DEBUG=1 → 评估行落 <TMPDIR||/tmp>/opencode/git-guard/guard-debug.log。
+// GIT_GUARD_IDLE_MIN_S（默认 10）、GIT_GUARD_NUDGE_COOLDOWN_S（默认 1800）为 e2e 缝。
 
-import { appendFileSync, mkdirSync } from "node:fs";
+import { execFile } from "node:child_process"
+import { appendFileSync, existsSync, mkdirSync } from "node:fs"
+import { resolve } from "node:path"
+
+const capFifo = (c, max = 1024) => {
+  if (c.size > max) c.delete(c.keys().next().value)
+}
 
 export default {
   id: "git-guard",
@@ -26,6 +38,15 @@ export default {
     if (process.env.GIT_GUARD_OFF === "1") return;
 
     const debug = process.env.GIT_GUARD_DEBUG === "1";
+    const IDLE_MIN_MS = (() => {
+      const n = Number.parseInt(process.env.GIT_GUARD_IDLE_MIN_S ?? "", 10);
+      return Number.isSafeInteger(n) && n >= 0 ? n * 1000 : 10_000;
+    })();
+    const NUDGE_COOLDOWN_MS = (() => {
+      const n = Number.parseInt(process.env.GIT_GUARD_NUDGE_COOLDOWN_S ?? "", 10);
+      return Number.isSafeInteger(n) && n >= 0 ? n * 1000 : 1_800_000;
+    })();
+
     const tmpEnv = process.env.TMPDIR || "";
     const TMP_ROOT = (tmpEnv.startsWith("/") ? tmpEnv : "/tmp").replace(/\/+$/, "");
     const LOG_DIR = `${TMP_ROOT}/opencode/git-guard`;
@@ -38,25 +59,46 @@ export default {
         // logging is best-effort, never blocks gating
       }
     };
+    const dbg = (line) => {
+      if (!debug) return;
+      logF(`[${new Date().toISOString()}] ${line}`);
+    };
 
     const KILL = `豁免开关 GIT_GUARD_OFF=1（自担风险并须向用户披露）`;
-    const LINEAR = `线性历史铁律：禁 merge commit——git merge 须带 --ff-only（改历史整合用 rebase）；git pull 须带 --rebase/-r 或 --ff-only；--abort/--quit/--continue 不受限。来源 AGENTS.md「Git Worktree 铁律」。`;
+    const LINEAR = `线性历史铁律：禁 merge commit——git merge 须带 --ff-only 或 --squash（squash 整合不产生合并提交）；git pull 须带 --rebase/-r 或 --ff-only；--abort/--quit/--continue 不受限。来源 AGENTS.md「Git Worktree 铁律」（2026-12-09 用户裁定：多 agent 并行开发以 squash 整合）。`;
     const WT_RULE = `worktree 铁律：须 ../\${REPO}__wt-\${TYPE}-\${BRIEF}__\${MMDDHHMM}[-4位随机]，签出于仓库同级父目录、路径禁斜杠。`;
 
     // -b/-B/--prefix 后跟一个值参数，取路径时须连值一起跳过
     const VALUE_FLAGS = new Set(["-b", "-B", "--prefix"]);
+    const WT_NAME_RE = /^.+__wt-.+__[0-9]{8}(-[A-Za-z0-9]{4})?$/;
+
+    // worktree add 命令 → 路径 token（跳过旗标及旗标值）；无路径返回 ""
+    const worktreePathFromAdd = (t) => {
+      const toks = t.trim().split(/\s+/);
+      const ai = toks.findIndex((x) => x === "add");
+      if (ai === -1) return "";
+      for (let i = ai + 1; i < toks.length; i++) {
+        const x = toks[i];
+        if (x.startsWith("-")) {
+          if (VALUE_FLAGS.has(x)) i++;
+          continue;
+        }
+        return x;
+      }
+      return "";
+    };
 
     // 单片判定：命中返回报错文案，否则空串
     const checkFrag = (frag) => {
       const t = frag.trim();
-      if (!/\bgit\s+(merge|pull|worktree\s+add|commit)\b/.test(t)) return "";
+      if (!/\bgit\s+(merge|pull|worktree\s+add)\b/.test(t)) return "";
 
       const flags = new Set(t.split(/\s+/).filter((x) => x.startsWith("-")));
 
       if (/\bgit\s+merge\b/.test(t)) {
         // 裸 git merge＝打 usage，无合并行为，放行
         if (!/\bgit\s+merge\s+\S/.test(t)) return "";
-        if (!["--ff-only", "--abort", "--quit", "--continue", "-h", "--help"].some((f) => flags.has(f))) {
+        if (!["--ff-only", "--squash", "--abort", "--quit", "--continue", "-h", "--help"].some((f) => flags.has(f))) {
           return `[git-guard] ${LINEAR}实际命令片段：${t}。${KILL}`;
         }
       }
@@ -65,32 +107,8 @@ export default {
           return `[git-guard] ${LINEAR}实际命令片段：${t}。${KILL}`;
         }
       }
-      if (/\bgit\s+commit\b/.test(t)) {
-        // ③ commit message 规范：仅校验 -m/--message 引号或单词值；-F 文件与无 -m
-        //（--amend 复用等）fail-open 不校验（升级条件：出现实际漏拦事故）
-        const om = /(?:^|\s)-\w*m(?:\s+|--)\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(t);
-        const msg = om ? (om[1] ?? om[2] ?? om[3] ?? "") : "";
-        if (
-          msg &&
-          !/^(Merge|Revert)\b/i.test(msg) &&
-          !/^(feat|fix|docs|test|refactor|style|perf|build|ci|chore|revert)(\([^)]*\))?!?:\s?\S/i.test(msg)
-        ) {
-          return `[git-guard] commit message 须英文 Conventional Commits（type(scope)?: subject）：实际「${msg}」。git 生成的 Merge/Revert 豁免。${KILL}`;
-        }
-      }
       if (/\bgit\s+worktree\s+add\b/.test(t)) {
-        const toks = t.split(/\s+/);
-        const ai = toks.findIndex((x) => x === "add");
-        let path = "";
-        for (let i = ai + 1; i < toks.length; i++) {
-          const x = toks[i];
-          if (x.startsWith("-")) {
-            if (VALUE_FLAGS.has(x)) i++; // 连旗标值一起跳
-            continue;
-          }
-          path = x;
-          break;
-        }
+        const path = worktreePathFromAdd(t);
         if (!path) return ""; // 无路径 token（异常形态）不拦，交 git 自身报错
         if (!path.startsWith("../")) {
           return `[git-guard] ${WT_RULE}实际路径：${path}（须以 ../ 相对形态）。${KILL}`;
@@ -99,13 +117,147 @@ export default {
         if (name.includes("/")) {
           return `[git-guard] ${WT_RULE}实际路径：${path}（禁含斜杠）。${KILL}`;
         }
-        if (!/^.+__wt-.+__[0-9]{8}(-[A-Za-z0-9]{4})?$/.test(name)) {
+        if (!WT_NAME_RE.test(name)) {
           return `[git-guard] ${WT_RULE}实际命名：${name}。${KILL}`;
         }
       }
       return "";
     };
 
+    // ③ commit message——全命令面检查（不走分片）：-m 值可含换行（多段消息），分片会在
+    // 消息内换行处切碎引号致误拦（2026-12-09 实证）。仅校验 -m/--message 的引号或单词值；
+    // -F 文件与无 -m（--amend 复用等）fail-open（升级条件：出现实际漏拦事故）
+    const checkCommit = (cmd) => {
+      if (!/\bgit\s+commit\b/.test(cmd)) return "";
+      const om = /(?:^|\s)-\w*m(?:\s+|--)\s*(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(cmd);
+      const msg = om ? (om[1] ?? om[2] ?? om[3] ?? "") : "";
+      if (!msg) return "";
+      if (/^(Merge|Revert)\b/i.test(msg)) return "";
+      if (/^(feat|fix|docs|test|refactor|style|perf|build|ci|chore|revert)(\([^)]*\))?!?:\s?\S/i.test(msg)) return "";
+      return `[git-guard] commit message 须英文 Conventional Commits（type(scope)?: subject）：实际「${msg.slice(0, 80)}」。git 生成的 Merge/Revert 豁免。${KILL}`;
+    };
+
+    // ---- janitor：worktree 用毕清理（④）----
+    // piped git：失败/非零退出 resolve null，由调用方决定跳过语义（review-loop 同款）
+    const gitQuiet = (args) =>
+      new Promise((resolveP) => {
+        execFile("git", args, { maxBuffer: 16 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" }, (err, stdout) => {
+          resolveP(err ? null : String(stdout ?? ""));
+        });
+      });
+
+    const wtBySid = new Map(); // sid -> Map<absPath, {mainRoot, ts}>
+    const sessionDirs = new Map(); // sid -> session directory（路径解析基）
+    const nudgedAt = new Map(); // sid -> last nudge ts（催办冷却）
+    const idleTimers = new Map(); // sid -> pending Timeout
+
+    // porcelain 行 → 路径（review-loop 同款：rename 取目标、quotepath 去引号）
+    const porcelainPath = (l) => {
+      let path = l.slice(3);
+      const arrow = path.lastIndexOf(" -> ");
+      if (arrow !== -1) path = path.slice(arrow + 4);
+      if (path.startsWith('"') && path.endsWith('"')) path = path.slice(1, -1);
+      return path;
+    };
+    // 自噪声不构成「树未净」——review-loop 评审工件与经验台账是 worktree 内合法驻留
+    const isNoisePath = (p) => {
+      const n = String(p).replace(/\\/g, "/");
+      return (
+        n === ".review-loop" || n.startsWith(".review-loop/") ||
+        n === ".agent-experiences" || n.startsWith(".agent-experiences/")
+      );
+    };
+
+    const registerWorktree = async (sid, cmd) => {
+      try {
+        const path = worktreePathFromAdd(cmd);
+        if (!path || !path.startsWith("../") || path.slice(3).includes("/") || !WT_NAME_RE.test(path.slice(3))) return;
+        let dir = sessionDirs.get(sid);
+        if (dir === undefined) {
+          const s = await ctx.session.get({ sessionID: sid });
+          dir = s?.location?.directory || s?.directory || "";
+          sessionDirs.set(sid, dir);
+          capFifo(sessionDirs, 1024);
+        }
+        if (!dir) return;
+        const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
+        if (root === null) return; // 会话目录非仓：无从谈起主仓
+        const mainRoot = root.trim();
+        const absp = resolve(dir, path);
+        if (!existsSync(absp)) return; // 失败的 add 不入册（review-loop S4 同款防幻影）
+        if (!wtBySid.has(sid)) wtBySid.set(sid, new Map());
+        capFifo(wtBySid);
+        wtBySid.get(sid).set(absp, { mainRoot, ts: Date.now() });
+        dbg(`janitor tracked ${absp} sid=${sid}`);
+      } catch (e) {
+        logF(`[${new Date().toISOString()}] janitor register error sid=${sid}: ${e?.message}`);
+      }
+    };
+
+    const evaluateClean = async (id) => {
+      try {
+        const wts = wtBySid.get(id);
+        if (!wts || !wts.size) return;
+        const nudges = [];
+        for (const [absp, meta] of [...wts.entries()]) {
+          if (!existsSync(absp)) {
+            wts.delete(absp); // 他处已清：出册即可
+            dbg(`janitor gone ${absp}`);
+            continue;
+          }
+          const brOut = await gitQuiet(["-C", absp, "rev-parse", "--abbrev-ref", "HEAD"]);
+          const branch = brOut === null ? "" : brOut.trim();
+          if (!branch || branch === "HEAD") {
+            nudges.push({ absp, why: "游离 HEAD，无法安全判定分支归宿" });
+            continue;
+          }
+          const st = await gitQuiet(["-C", absp, "status", "--porcelain"]);
+          if (st === null) continue; // TOCTOU：仓失联，下轮再看
+          const realDirty = st.split("\n").filter((l) => l.trim() !== "").map(porcelainPath).filter((p) => !isNoisePath(p));
+          if (realDirty.length) {
+            nudges.push({ absp, why: `树未净（未提交：${realDirty.slice(0, 3).join(",")}${realDirty.length > 3 ? ` +${realDirty.length - 3}` : ""}）` });
+            continue;
+          }
+          // 树一致判定：主干 HEAD 树 == 分支树 → 分支零独有内容，-D 零丢失
+          //（对 squash 整合鲁棒：不看祖先链，看树）；基线=main 仓 HEAD（缺口见 header）
+          const tip = await gitQuiet(["-C", meta.mainRoot, "rev-parse", "HEAD"]);
+          if (tip === null) continue;
+          const same = await gitQuiet(["-C", meta.mainRoot, "diff", "--quiet", tip.trim(), branch]);
+          if (same === null) {
+            nudges.push({ absp, why: "分支树与主干 HEAD 有差异（内容未全部进入主干）" });
+            continue;
+          }
+          const rm = await gitQuiet(["-C", meta.mainRoot, "worktree", "remove", "--force", absp]);
+          const bd = rm === null ? null : await gitQuiet(["-C", meta.mainRoot, "branch", "-D", branch]);
+          if (rm !== null && bd !== null) {
+            wts.delete(absp);
+            dbg(`janitor removed ${absp} (branch ${branch})`);
+          } else {
+            nudges.push({ absp, why: "自动清理命令失败（残留 lock/路径失联？）" });
+          }
+        }
+        if (!wts.size) wtBySid.delete(id);
+        if (nudges.length && Date.now() - (nudgedAt.get(id) || 0) >= NUDGE_COOLDOWN_MS) {
+          nudgedAt.set(id, Date.now());
+          capFifo(nudgedAt);
+          for (const n of nudges) dbg(`janitor nudge ${n.absp}: ${n.why}`);
+          const lines = nudges.map((n) => `- ${n.absp} — ${n.why}`).join("\n");
+          await ctx.session.prompt({
+            sessionID: id,
+            text:
+              `[git-guard janitor] worktree 用毕未清（铁律：review-loop 覆盖者审查绿后级联清理，任务内不 remove）：\n` +
+              `${lines}\n` +
+              `处理：确认审查绿后执行 git worktree remove --force <path> && git branch -D <branch>；` +
+              `树净且分支树与主干一致时 janitor 下轮空闲自动清。豁免 GIT_GUARD_OFF=1。`,
+          });
+          dbg(`janitor nudged sid=${id} (${nudges.length})`);
+        }
+      } catch (e) {
+        logF(`[${new Date().toISOString()}] janitor eval error sid=${id}: ${e?.message}`);
+      }
+    };
+
+    // 命令面反射：execute.before 分片（merge/pull/worktree add）＋全命令（commit）
     ctx.tool.hook("execute.before", async (event) => {
       let block = "";
       try {
@@ -117,11 +269,12 @@ export default {
         for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
           const hit = checkFrag(frag);
           if (hit) {
-            if (debug) logF(`[${new Date().toISOString()}] BLOCK ${t0(frag)}`);
+            if (debug) logF(`[${new Date().toISOString()}] BLOCK ${String(frag).trim().slice(0, 80)}`);
             block = hit;
             break;
           }
         }
+        if (!block) block = checkCommit(cmd);
       } catch (e) {
         // evaluation errors must never mis-block a tool call
         logF(`[${new Date().toISOString()}] error evaluation failed, fail-open: ${e?.message}`);
@@ -129,7 +282,54 @@ export default {
       }
       if (block) throw new Error(block);
     });
+
+    // janitor 观测：worktree add 成功（execute.after）即入册
+    ctx.tool.hook("execute.after", (event) => {
+      const tool = String(event?.tool || "").toLowerCase();
+      if (tool !== "bash" && tool !== "shell") return;
+      if (!event?.sessionID) return;
+      const cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
+      if (!/\bgit\s+worktree\s+add\b/.test(cmd)) return;
+      void registerWorktree(event.sessionID, cmd);
+    });
+
+    // 空闲门（settle-auto 同款）：回合完成不立即巡检，空闲 ≥IDLE_MIN_MS 才跑
+    const controller = new AbortController();
+    let backoffMs = 1_000;
+    void (async () => {
+      while (!controller.signal.aborted) {
+        try {
+          for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+            backoffMs = 1_000;
+            if (event?.type !== "session.execution.succeeded") continue;
+            const id = event?.data?.sessionID;
+            if (!id) continue;
+            const prev = idleTimers.get(id);
+            if (prev) clearTimeout(prev);
+            const t = setTimeout(() => {
+              idleTimers.delete(id);
+              evaluateClean(id).catch((e) => logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${e?.message}`));
+            }, IDLE_MIN_MS);
+            if (t && typeof t.unref === "function") t.unref();
+            idleTimers.set(id, t);
+          }
+          if (controller.signal.aborted) return;
+          logF(`[${new Date().toISOString()}] event loop ended; resubscribing in ${backoffMs}ms`);
+        } catch (e) {
+          if (controller.signal.aborted) return;
+          logF(`[${new Date().toISOString()}] event loop crashed: ${e?.message}; resubscribing in ${backoffMs}ms`);
+        }
+        await new Promise((r) => setTimeout(r, backoffMs));
+        backoffMs = Math.min(backoffMs * 2, 30_000);
+      }
+    })();
+
+    return () => {
+      controller.abort();
+      for (const t of idleTimers.values()) {
+        if (t) clearTimeout(t);
+      }
+      idleTimers.clear();
+    };
   },
 };
-
-const t0 = (s) => String(s).trim().slice(0, 80);
