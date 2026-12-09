@@ -282,6 +282,11 @@ export default {
           }
         }
         if (!block) block = checkCommit(cmd);
+        // 可观测性：worktree add 命令的 hook 触发与 sessionID 在场性（bash before 事件
+        // 是否携带 sessionID 未实证——req-gate 实证仅覆盖 write 面，2026-12-09）
+        if (/\bgit\s+worktree\s+add\b/.test(cmd)) {
+          logF(`[${new Date().toISOString()}] janitor saw-add sid=${event?.sessionID ?? "MISSING"} cmd=${cmd.slice(0, 60)}`);
+        }
         // janitor 注册 await 进钩子内——钩子上下文丢弃悬空 promise（2026-12-09 实证：
         // void registerWorktree 在 before/after 两面都静默失效，req-gate 的 await 模式正常）
         if (!block && /\bgit\s+worktree\s+add\b/.test(cmd) && event?.sessionID) {
