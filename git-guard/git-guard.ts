@@ -4,9 +4,11 @@
 //   --rebase/-r 或 --ff-only ②worktree add 形态：../<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>
 //   [-4位随机]，同级父目录、禁斜杠 ③commit message：英文 Conventional Commits——
 //   全命令面检查（-m 值可跨行，分片会切碎引号误拦，2026-12-09 实证）④worktree janitor：
-//   观测本会话 worktree add，空闲巡检——树净（除自噪声）∧ 分支树与主干 HEAD 树一致
-//   （git diff --quiet，对 squash 鲁棒）→ 自动 remove --force + branch -D（树一致才
-//   -D，零内容丢失）；否则 nudge 催办（30min 冷却）。
+//   execute.before 观测本会话 worktree add（after 对 bash 面未实证触发——2026-12-09 实弹
+//   janitor 静默失效根因；before 已被 merge 探针实证），空闲巡检——树净（除自噪声）∧ 分支
+//   树与主干 HEAD 树一致（git diff --quiet，对 squash 鲁棒）→ 自动 remove --force +
+//   branch -D（树一致才 -D，零内容丢失）；否则 nudge 催办（30min 冷却）。注册时
+//   worktree 尚未创建 → pendingCreation 10min 宽限。
 // 规则源：AGENTS.md「Git Worktree 铁律」+ Work 仓「Git 与语言」。
 // Pattern copied from settle-auto.ts / review-loop-trigger.ts（空闲门＋代跑 CLI）。
 //
@@ -184,11 +186,11 @@ export default {
         if (root === null) return; // 会话目录非仓：无从谈起主仓
         const mainRoot = root.trim();
         const absp = resolve(dir, path);
-        if (!existsSync(absp)) return; // 失败的 add 不入册（review-loop S4 同款防幻影）
+        // before 面：此刻 worktree 尚未创建，不查存在性——pendingCreation 交巡检宽限
         if (!wtBySid.has(sid)) wtBySid.set(sid, new Map());
         capFifo(wtBySid);
-        wtBySid.get(sid).set(absp, { mainRoot, ts: Date.now() });
-        dbg(`janitor tracked ${absp} sid=${sid}`);
+        wtBySid.get(sid).set(absp, { mainRoot, ts: Date.now(), pending: true });
+        logF(`[${new Date().toISOString()}] janitor registered ${absp} sid=${sid}`); // 低频事件，无条件留痕（可观测性）
       } catch (e) {
         logF(`[${new Date().toISOString()}] janitor register error sid=${sid}: ${e?.message}`);
       }
@@ -201,10 +203,13 @@ export default {
         const nudges = [];
         for (const [absp, meta] of [...wts.entries()]) {
           if (!existsSync(absp)) {
-            wts.delete(absp); // 他处已清：出册即可
+            // pendingCreation 宽限 10min：before 面注册时目录尚不存在，创建在途/失败都别急着出册
+            if (meta.pending && Date.now() - meta.ts < 600_000) continue;
+            wts.delete(absp); // 他处已清或创建失败超宽限：出册
             dbg(`janitor gone ${absp}`);
             continue;
           }
+          meta.pending = false;
           const brOut = await gitQuiet(["-C", absp, "rev-parse", "--abbrev-ref", "HEAD"]);
           const branch = brOut === null ? "" : brOut.trim();
           if (!branch || branch === "HEAD") {
@@ -257,13 +262,16 @@ export default {
       }
     };
 
-    // 命令面反射：execute.before 分片（merge/pull/worktree add）＋全命令（commit）
+    // 命令面反射：execute.before 分片（merge/pull/worktree add）＋全命令（commit）＋
+    // janitor 注册（门检通过才入册——被拦的 add 不进清理视野）
     ctx.tool.hook("execute.before", async (event) => {
       let block = "";
+      let register = false;
+      let cmd = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
         if (tool !== "bash" && tool !== "shell") return;
-        const cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
+        cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
         if (!cmd) return;
         // 按换行与 ;|& 切片逐片判定；|| 优先于 |（正则交替序保证）
         for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
@@ -275,22 +283,14 @@ export default {
           }
         }
         if (!block) block = checkCommit(cmd);
+        if (!block && /\bgit\s+worktree\s+add\b/.test(cmd) && event?.sessionID) register = true;
       } catch (e) {
         // evaluation errors must never mis-block a tool call
         logF(`[${new Date().toISOString()}] error evaluation failed, fail-open: ${e?.message}`);
         return;
       }
       if (block) throw new Error(block);
-    });
-
-    // janitor 观测：worktree add 成功（execute.after）即入册
-    ctx.tool.hook("execute.after", (event) => {
-      const tool = String(event?.tool || "").toLowerCase();
-      if (tool !== "bash" && tool !== "shell") return;
-      if (!event?.sessionID) return;
-      const cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
-      if (!/\bgit\s+worktree\s+add\b/.test(cmd)) return;
-      void registerWorktree(event.sessionID, cmd);
+      if (register) void registerWorktree(event.sessionID, cmd);
     });
 
     // 空闲门（settle-auto 同款）：回合完成不立即巡检，空闲 ≥IDLE_MIN_MS 才跑

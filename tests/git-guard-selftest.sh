@@ -21,6 +21,8 @@ cat > "$SCRATCH/behavior.ts" <<EOF
 let cb: any = null;
 const ctx: any = {
   tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
+  // v2 注册面在 before：合规 worktree add 会触发 registerWorktree → 补 session 桩免噪
+  session: { get: async () => ({ parentID: null, location: { directory: "" } }) },
   // 空事件桩：v2 有订阅循环，立即返回的生成器 + cleanup() 才能让进程净退出
   event: { subscribe: async function* () { return; } },
 };
@@ -132,7 +134,7 @@ const MAIN = "$MAIN";
 const prompts: string[] = [];
 const q: any[] = [];
 const ctx: any = {
-  tool: { hook: (ev: string, f: any) => { if (ev === "execute.after") (ctx as any).after = f; } },
+  tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") (ctx as any).before = f; } },
   session: {
     get: async () => ({ parentID: null, location: { directory: MAIN } }),
     prompt: async ({ text }: any) => { prompts.push(text); },
@@ -141,9 +143,9 @@ const ctx: any = {
 };
 const m = await import("$PLUGIN");
 const cleanup = m.default.setup(ctx);
-// 复合合规 agent 实际命令形态（../ 相对路径）；add 事件后留注册窗口再触发空闲
-ctx.after({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-feat-a__01010101 -b wt/a" } });
-ctx.after({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-fix-b__01010102 -b wt/b" } });
+// before 面：同一回调做门检＋janitor 注册（合规 add 放行并入册）
+ctx.before({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-feat-a__01010101 -b wt/a" } });
+ctx.before({ tool: "bash", sessionID: SID, input: { command: "git worktree add ../main__wt-fix-b__01010102 -b wt/b" } });
 await sleep(400);
 q.push({ type: "session.execution.succeeded", data: { sessionID: SID } });
 const w1Gone = await poll(() => !existsSync("$W1"));
