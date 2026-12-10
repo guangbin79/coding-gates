@@ -199,10 +199,8 @@ const ctx: any = {
 };
 const cleanup = (await import("$PLUGIN")).default.setup(ctx);
 const call = (cmd: string) => cb({ tool: "bash", sessionID: "ses_addgate", input: { command: cmd } });
-const wantBlock = async (cmd: string, must: string) => {
-  try { await call(cmd); throw new Error("NOT gated: " + cmd); }
-  catch (e: any) { const msg = String(e?.message); if (!msg.includes("[git-guard]") || !msg.includes(must)) throw new Error("bad deny for " + cmd + ": " + msg); }
-};
+const wantBlock = async (cmd: string, must: string) => { try { await call(cmd); throw new Error("NOT gated: " + cmd); }
+  catch (e: any) { const m = String(e?.message); if (!m.includes("[git-guard]") || !m.includes(must)) throw new Error("bad deny for " + cmd + ": " + m); } };
 const cases: Array<[string, () => Promise<void>]> = [
   ["a", async () => {
     await wantBlock("git add conflict.txt", "conflict.txt 第 1,5 行"); await wantBlock("git add .", "conflict.txt");
@@ -227,5 +225,4 @@ fi
 if GIT_GUARD_OFF=1 bun -e 'const ctx = { tool: { hook: () => process.exit(1) } }; const m = await import("'"$PLUGIN"'"); m.default.setup(ctx);' >/dev/null 2>&1; then ok "e：GIT_GUARD_OFF=1 → 零 hook 全放行"; else bad "e kill switch 失效"; fi
 
 echo "----------------------------------------"
-echo "pass=$PASS fail=$FAIL"
-[ "$FAIL" -eq 0 ]
+[ "$FAIL" -eq 0 ] && echo "all $PASS cases passed" || { echo "pass=$PASS fail=$FAIL"; exit 1; }

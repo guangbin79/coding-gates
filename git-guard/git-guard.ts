@@ -247,8 +247,7 @@ export default {
       return "";
     };
     const checkAdd = async (frag, sid) => {
-      // fresh 取会话目录：session.move 后共享缓存（janitor 用，陈旧良性）会致错误 BLOCK
-      const s = await ctx.session.get({ sessionID: sid });
+      const s = await ctx.session.get({ sessionID: sid }); // fresh 取目录：session.move 后共享缓存（janitor 用，陈旧良性）会致错误 BLOCK
       const dir = s?.location?.directory || s?.directory || ""; if (!dir) return "";
       const toks = frag.trim().split(/\s+/);
       const explicit = []; let afterDD = false;
