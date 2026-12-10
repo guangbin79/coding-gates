@@ -10,6 +10,11 @@ try:
 except SyntaxError as e:
     print(f"{e.filename}:{e.lineno}:{e.offset}: {e.msg}")
     sys.exit(1)
+except FileNotFoundError:
+    sys.exit(0) # 写后即删（多 agent 并发），无可检查内容——静默，防假 FAIL
+except (UnicodeDecodeError, OSError) as e:
+    print(f"{sys.argv[1]}: {type(e).__name__}: {e}")
+    sys.exit(1)
 `
 
 function run(cmd, args) {
@@ -40,8 +45,10 @@ export default {
     await ctx.tool.hook("execute.after", async (event) => {
       if (event.status !== "completed") return
       if (event.tool !== "write" && event.tool !== "edit") return
-      const file = event.input?.filePath
-      if (!file || !/\.(sh|py)$/i.test(file)) return
+      let file = event.input?.filePath
+      if (!file) return
+      if (!file.startsWith("/")) file = `${process.cwd()}/${file}` // cwd-relative drift：server cwd≠会话 cwd（兄弟插件同款防御，e2e S10 实证）
+      if (!/\.(sh|py)$/i.test(file)) return
       const report = await check(file)
       if (!report) return
       if (event.result && typeof event.result.output === "string") {
