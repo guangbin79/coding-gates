@@ -21,7 +21,8 @@ SBX="$(mktemp -d)"
 SBX2="$(mktemp -d)"
 SBX3="$(mktemp -d)"
 SBX4="$(mktemp -d)"
-trap 'rm -rf "$SBX" "$SBX2" "$SBX3" "$SBX4"' EXIT
+SBX5="$(mktemp -d)"
+trap 'rm -rf "$SBX" "$SBX2" "$SBX3" "$SBX4" "$SBX5"' EXIT
 
 # ---- 1. req-gate 沙箱部署：退出 0，三 symlink 存在且落在本仓 ----
 if HOME="$SBX" bash "$REPO/install.sh" req-gate >/dev/null 2>&1; then
@@ -125,6 +126,32 @@ if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -q 'OpenCodeReview'; then
   pass
 else
   fail "review-loop 补齐 OpenCodeReview 后静默 (rc=$rc)"
+fi
+
+# ---- 7. syntax-check 同款三查（部署 1 symlink）＋ python3 探测（Req: F001）----
+if HOME="$SBX5" bash "$REPO/install.sh" syntax-check >/dev/null 2>&1; then
+  pass
+else
+  fail "syntax-check install 退出 0"
+fi
+if points_into_repo "$SBX5/.config/opencode/plugins/syntax-check.ts"; then
+  pass
+else
+  fail "syntax-check symlink 落在本仓: $SBX5/.config/opencode/plugins/syntax-check.ts"
+fi
+if HOME="$SBX5" bash "$REPO/install.sh" syntax-check >/dev/null 2>&1; then
+  pass
+else
+  fail "syntax-check 幂等重跑退出 0"
+fi
+# python3 探测：stubbin 只放安装器自身所需外部件（无 python3）→ 缺失 stderr 提示不拦、退出 0
+mkdir -p "$SBX5/stubbin"
+for t in bash dirname mkdir readlink ln; do ln -s "$(command -v "$t")" "$SBX5/stubbin/$t"; done
+out="$(PATH="$SBX5/stubbin" HOME="$SBX5" bash "$REPO/install.sh" syntax-check 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'python3'; then
+  pass
+else
+  fail "syntax-check 缺失 python3 提示不拦 (rc=$rc)"
 fi
 
 echo "passed=$passed failed=$failed"

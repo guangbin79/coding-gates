@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-前置：[opencode](https://opencode.ai) v2、`bash`、`git`。review-loop 评审矩阵选配 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md)——不装则终闸零共享评审照常，ocr 快筛与「ocr 干净」豁免不可用；`./install.sh review-loop` 探测到缺失件时 stderr 提示安装方法（不拦不代装）。
+前置：[opencode](https://opencode.ai) v2、`bash`、`git`。review-loop 评审矩阵选配 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md)——不装则终闸零共享评审照常，ocr 快筛与「ocr 干净」豁免不可用；`./install.sh review-loop` 探测到缺失件时 stderr 提示安装方法（不拦不代装）。syntax-check 另探测 `python3`（可选）：缺失仅 stderr 一行提示，`.py` 语法检查静默跳过——`.sh` 检查（`bash -n`）不受影响。
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git
@@ -19,6 +19,7 @@ cd coding-gates
 ./install.sh review-loop   # 部署 2 个 symlink
 ./install.sh goal-gate     # 部署 1 个 symlink
 ./install.sh recall-check  # 部署 1 个 symlink
+./install.sh syntax-check  # 部署 1 个 symlink
 ```
 
 无参/错参打印 usage 退出非零。守卫纪律：目标已存在且 `readlink -f` 后不指向本仓时，打印「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」并退出 1——绝不覆盖你已有的工具；指向本仓或不存在的目标则幂等建链。装完重启 opencode（或重载插件）生效。
@@ -33,6 +34,8 @@ cd coding-gates
 
 **recall-check——写后代码召回自查。** 写查同部件：经验捕获带代码指纹（写）、逻辑单元完成后以摘要+标识符查语义记忆防再踩（查）；判据真源 recall-check/module，opencode 绑定随 install.sh 部署。
 
+**syntax-check——写盘语法闸。** `execute.after` 插件：agent 写/改 `.sh`/`.py` 文件后自动跑 `bash -n`／`python3` `ast.parse` 内联脚本（10s 超时），失败摘要追加进工具输出当场喂回模型。通过即静默（零 context 噪音）；`python3` 缺失时 `.py` 检查静默跳过。只做语法层——lint（shellcheck/ruff）明确不做。
+
 ## 部署落点
 
 | 闸 | symlink | 仓内源 |
@@ -44,6 +47,7 @@ cd coding-gates
 | review-loop | `~/.config/opencode/commands/review-loop.md` | `review-loop/command/review-loop.md` |
 | goal-gate | `~/.config/opencode/skills/goal-gate` | `goal-gate/opencode` |
 | recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
+| syntax-check | `~/.config/opencode/plugins/syntax-check.ts` | `syntax-check/syntax-check.ts` |
 
 hooks 不部署：review-loop 插件自配 `core.hooksPath` 指向其工件根——2026-11-08 提取后工件根就在本仓内解析（`review-loop/hooks`，与插件同级）。遗留的 `review-loop/install.sh`（enroll/unenroll/audit 辅助器）如今同样从本仓取源。
 
@@ -77,7 +81,7 @@ bash -n install.sh && bash tests/install_sandbox.sh
 
 **怎么更新？** `git pull` 后重跑 `./install.sh <目标>`——部署就是指向本仓的 symlink，pull 即生效；安装器只刷新链接（幂等）。
 
-**怎么卸载？** 删掉上表七个 symlink（可选：对 `core.hooksPath` 指向本仓的仓执行 `git config --unset core.hooksPath`，并删 `.review-loop/` 标记）。或设两个 `*_OFF` 开关软禁用。
+**怎么卸载？** 删掉上表八个 symlink（可选：对 `core.hooksPath` 指向本仓的仓执行 `git config --unset core.hooksPath`，并删 `.review-loop/` 标记）。或设两个 `*_OFF` 开关软禁用。
 
 **还依赖 dotfiles 吗？** 不依赖。2026-11-08 提取后工件根在本仓内自定位；`~/.dotfiles` 回退仅为旧 dotfiles 布局保留。
 

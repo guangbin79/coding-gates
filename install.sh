@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# install.sh — coding-gates 开发闸安装器：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard
-# 九目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin。
+# install.sh — coding-gates 开发闸安装器：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check
+# 十目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
+# syntax-check 目标附加探测 python3（可选执行器），缺失 stderr 提示不拦截。
 set -euo pipefail
 
 usage() {
-  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard" >&2
+  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check" >&2
   exit 1
 }
 
@@ -52,6 +53,14 @@ EOF
   return 0
 }
 
+# py_hint：探测 python3（syntax-check 的 .py 语法检查执行器），缺失 stderr 一行提示——
+# .py 检查将静默跳过、.sh 检查（bash -n）不受影响、建议安装；恒返回 0——不代装、不拦截（仅 syntax-check 分支调用）。
+py_hint() {
+  command -v python3 >/dev/null 2>&1 && return 0
+  echo "提示：未检测到 python3 —— syntax-check 的 .py 语法检查将静默跳过（.sh 检查不受影响）。建议安装 python3。" >&2
+  return 0
+}
+
 case "$1" in
   req-gate)
     link "$PLUGINS/req-gate-enforcer.ts" "$REPO/req-gate/req-gate-enforcer.ts"
@@ -84,6 +93,10 @@ case "$1" in
     ;;
   silicon-guard)
     link "$PLUGINS/silicon-guard.ts" "$REPO/silicon-guard/silicon-guard.ts"
+    ;;
+  syntax-check)
+    link "$PLUGINS/syntax-check.ts" "$REPO/syntax-check/syntax-check.ts"
+    py_hint
     ;;
   *) usage ;;
 esac

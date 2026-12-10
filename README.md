@@ -10,7 +10,7 @@ Three development quality gates for [opencode](https://opencode.ai) v2 as a stan
 
 ## Quick Start
 
-Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. The review-loop review matrix optionally pairs with [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md): without it the final gate still runs its zero-shared review as usual, but the ocr quick screen and the "ocr clean" exemption are unavailable — `./install.sh review-loop` detects the missing pieces and prints an install hint to stderr (never blocks, never installs).
+Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. The review-loop review matrix optionally pairs with [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md): without it the final gate still runs its zero-shared review as usual, but the ocr quick screen and the "ocr clean" exemption are unavailable — `./install.sh review-loop` detects the missing pieces and prints an install hint to stderr (never blocks, never installs). syntax-check additionally probes `python3` (optional): when missing it prints a one-line stderr hint and `.py` syntax checks are silently skipped — `.sh` checks (`bash -n`) are unaffected.
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git
@@ -19,6 +19,7 @@ cd coding-gates
 ./install.sh review-loop   # deploys 2 symlinks
 ./install.sh goal-gate     # deploys 1 symlink
 ./install.sh recall-check  # deploys 1 symlink
+./install.sh syntax-check  # deploys 1 symlink
 ```
 
 No args or a bad arg prints usage and exits non-zero. Guard discipline: a target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」 and exit 1 — your existing tooling is never clobbered. Targets pointing into this repo, or missing ones, are (re-)linked idempotently. Restart opencode (or reload plugins) after installing.
@@ -33,6 +34,8 @@ No args or a bad arg prints usage and exits non-zero. Guard discipline: a target
 
 **recall-check — post-write code-recall self-check.** One component, two sides: experience captures carry a code fingerprint (write), and after each logical unit the agent queries semantic memory by summary + identifiers to avoid re-stepping known pits (check); criteria source in `recall-check/module`, the opencode binding deploys via install.sh.
 
+**syntax-check — post-write syntax gate.** An `execute.after` plugin: after the agent writes or edits a `.sh`/`.py` file it runs `bash -n` / a `python3` `ast.parse` inline script (10 s timeout) and appends a short failure summary to the tool output so the model fixes it in place. Passes stay silent (zero context noise); a missing `python3` silently skips `.py` checks. Syntax layer only — lint (shellcheck/ruff) is deliberately out of scope.
+
 ## Deployment Targets
 
 | Gate | Symlink | Repo source |
@@ -44,6 +47,7 @@ No args or a bad arg prints usage and exits non-zero. Guard discipline: a target
 | review-loop | `~/.config/opencode/commands/review-loop.md` | `review-loop/command/review-loop.md` |
 | goal-gate | `~/.config/opencode/skills/goal-gate` | `goal-gate/opencode` |
 | recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
+| syntax-check | `~/.config/opencode/plugins/syntax-check.ts` | `syntax-check/syntax-check.ts` |
 
 Hooks are not deployed: the review-loop plugin self-configures `core.hooksPath` to its artifact root, which since the 2026-11-08 extraction resolves inside this repo (`review-loop/hooks`, beside the plugin). Legacy `review-loop/install.sh` (enroll/unenroll/audit helpers) now wires from this repo too.
 
@@ -77,7 +81,7 @@ The sandbox test runs the installer under a throwaway `HOME` (mktemp) and assert
 
 **How do I update?** `git pull` and re-run `./install.sh <target>` — deployment is by symlink to this repo, so a pull is enough; the installer just refreshes links (idempotent).
 
-**How do I uninstall?** Delete the seven symlinks from the table above (and optionally `git config --unset core.hooksPath` in repos where it points into this checkout, plus the `.review-loop/` marker). Or set the two `*_OFF` switches for a soft disable.
+**How do I uninstall?** Delete the eight symlinks from the table above (and optionally `git config --unset core.hooksPath` in repos where it points into this checkout, plus the `.review-loop/` marker). Or set the two `*_OFF` switches for a soft disable.
 
 **Does it still need dotfiles?** No. The 2026-11-08 extraction made the artifact root self-locating inside this repo; the `~/.dotfiles` fallback only remains for legacy dotfiles-era layouts.
 
