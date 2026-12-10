@@ -7,6 +7,7 @@
 #        合规命名（含 -b 值参、--detach）放行；list/remove/prune 不拦
 #      ④切片：&&/;/|/换行 复合命令中第二段命中仍拦；非 bash 工具不拦
 #      ⑤kill switch：GIT_GUARD_OFF=1 → 零 hook
+#      ⑦git add 冲突标记闸：三标记/部分化石拦（显式＋git add . 全扫描），干净/仅=放行，kill switch
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/git-guard/git-guard.ts"
@@ -182,6 +183,48 @@ if out="$(bun run "$SCRATCH/janitor.ts" 2>&1)"; then
 else
   bad "janitor 断言失败: $out"
 fi
+
+ADDREPO="$SCRATCH/addrepo"
+git init -q "$ADDREPO" && git -C "$ADDREPO" config user.email t@t && git -C "$ADDREPO" config user.name t
+printf '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> feat\n' > "$ADDREPO/conflict.txt"
+echo clean > "$ADDREPO/clean.txt"; printf 'Title\n=======\n\nsection\n' > "$ADDREPO/separator.md"
+printf '<<<<<<< HEAD\npartial\n=======\n' > "$ADDREPO/fossil.txt"
+
+cat > "$SCRATCH/addgate.ts" <<EOF
+let cb: any = null;
+const ctx: any = {
+  tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
+  session: { get: async () => ({ parentID: null, location: { directory: "$ADDREPO" } }) },
+  event: { subscribe: async function* () { return; } },
+};
+const cleanup = (await import("$PLUGIN")).default.setup(ctx);
+const call = (cmd: string) => cb({ tool: "bash", sessionID: "ses_addgate", input: { command: cmd } });
+const wantBlock = async (cmd: string, must: string) => {
+  try { await call(cmd); throw new Error("NOT gated: " + cmd); }
+  catch (e: any) { const msg = String(e?.message); if (!msg.includes("[git-guard]") || !msg.includes(must)) throw new Error("bad deny for " + cmd + ": " + msg); }
+};
+const cases: Array<[string, () => Promise<void>]> = [
+  ["a", async () => {
+    await wantBlock("git add conflict.txt", "conflict.txt 第 1,5 行"); await wantBlock("git add .", "conflict.txt");
+    await wantBlock('git add "conflict.txt"', "conflict.txt"); await wantBlock("git add *.txt", "conflict.txt");
+  }],
+  ["b", async () => { await call("git add clean.txt"); }],
+  ["c", async () => { await call("git add separator.md"); }],  // 仅 ======= setext/RST 形态放行
+  ["d", async () => { await wantBlock("git add fossil.txt", "fossil.txt"); }],
+  ["f", async () => { await call("git status --porcelain"); await call("git commit -m \"chore: allow clean adds\""); }],
+];
+for (const [name, f] of cases) await f().then(() => console.log("CASE " + name + " PASS")).catch((e: any) => { console.error("CASE " + name + " FAIL: " + (e?.message ?? e)); process.exit(2); });
+cleanup(); console.log("addgate-ok");
+EOF
+if out="$(bun run "$SCRATCH/addgate.ts" 2>&1)"; then
+  addok() { echo "$out" | grep -q "CASE $1 PASS" && ok "$2" || bad "$2 未过: $out"; }
+  addok a "blocks git add of conflict-marker files（三标记拦＋行号拒因＋git add . 全扫描拦）"
+  echo "$out" | grep -q "CASE b PASS" && echo "$out" | grep -q "CASE f PASS" && ok "b/f：干净文件放行＋非 git add 命令不受影响" || bad "b/f 未过: $out"
+  addok c "c：仅 ======= 分隔行（setext/RST）放行"
+  addok d "d：部分化石（<<<+===，无 >>>）拦"
+else bad "add 闸断言失败: $out"
+fi
+if GIT_GUARD_OFF=1 bun -e 'const ctx = { tool: { hook: () => process.exit(1) } }; const m = await import("'"$PLUGIN"'"); m.default.setup(ctx);' >/dev/null 2>&1; then ok "e：GIT_GUARD_OFF=1 → 零 hook 全放行"; else bad "e kill switch 失效"; fi
 
 echo "----------------------------------------"
 echo "pass=$PASS fail=$FAIL"

@@ -21,13 +21,14 @@
 //   （nudge 兜底，不误删）；
 // - 命令文本启发式：引号字面量含违规形态会误拦（fail-close，2026-12-09 sed 实证），
 //   子壳/别名封装可绕过（fail-open）——升级条件：实际事故。
+// - add 闸 fail-open 面：commit -a 隐式暂存、目录级 add、子壳/空格引号/pathspec 魔法/仓子目录 cwd 漂移——升级条件：实际漏拦事故。
 //
 // Kill switch: GIT_GUARD_OFF=1 → setup 注册零 hook（插件惰性）。
 // GIT_GUARD_DEBUG=1 → 评估行落 <TMPDIR||/tmp>/opencode/git-guard/guard-debug.log。
 // GIT_GUARD_IDLE_MIN_S（默认 10）、GIT_GUARD_NUDGE_COOLDOWN_S（默认 1800）为 e2e 缝。
 
 import { execFile } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
 import { resolve } from "node:path"
 
 const capFifo = (c, max = 1024) => {
@@ -191,17 +192,22 @@ export default {
       );
     };
 
+    const dirOf = async (sid) => {
+      let dir = sessionDirs.get(sid);
+      if (dir === undefined) {
+        const s = await ctx.session.get({ sessionID: sid });
+        dir = s?.location?.directory || s?.directory || "";
+        sessionDirs.set(sid, dir);
+        capFifo(sessionDirs, 1024);
+      }
+      return dir || "";
+    };
+
     const registerWorktree = async (sid, cmd) => {
       try {
         const path = worktreePathFromAdd(cmd);
         if (!path || !path.startsWith("../") || path.slice(3).includes("/") || !WT_NAME_RE.test(path.slice(3))) return;
-        let dir = sessionDirs.get(sid);
-        if (dir === undefined) {
-          const s = await ctx.session.get({ sessionID: sid });
-          dir = s?.location?.directory || s?.directory || "";
-          sessionDirs.set(sid, dir);
-          capFifo(sessionDirs, 1024);
-        }
+        const dir = await dirOf(sid);
         if (!dir) return;
         const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
         if (root === null) return; // 会话目录非仓：无从谈起主仓
@@ -215,6 +221,52 @@ export default {
       } catch (e) {
         logF(`[${new Date().toISOString()}] janitor register error sid=${sid}: ${e?.message}`);
       }
+    };
+
+    // git add 冲突标记咽喉闸：add 是入库咽喉，化石标记（<{7}/>{7} 起行）在此拦，孤立
+    // ======= 是 setext/RST 分隔线放行；判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41
+    const CONFLICT_LINE = /^<{7}( |$)|^>{7}( |$)/;
+    const denyAdd = (p, hits) => `[git-guard] git add 拦截：${p} 第 ${hits.slice(0, 5).join(",")}${hits.length > 5 ? " +" + (hits.length - 5) : ""} 行含化石冲突标记（<<<<<<< / >>>>>>>）。解法：两侧条目取并集后清除全部标记行再入库（判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41）。${KILL}`;
+    const markerHits = (abs) => {
+      try {
+        if (statSync(abs).size > 8_388_608) return []; // shortcut: >8MB 不整读防宿主 OOM，升级条件：大文件带标记漏拦事故
+        return readFileSync(abs, "utf8").split(/\r?\n/).flatMap((l, i) => (CONFLICT_LINE.test(l) ? [i + 1] : []));
+      } catch {
+        return []; // 已删/目录读不到：跳过不误拦
+      }
+    };
+    const scanStatus = async (dir) => {
+      const st = await gitQuiet(["-C", dir, "-c", "core.quotepath=false", "status", "--porcelain", "-uall"]);
+      if (st === null) return "";
+      for (const l of st.split("\n")) {
+        const p = porcelainPath(l);
+        if (l.trim() === "" || isNoisePath(p)) continue;
+        const hits = markerHits(resolve(dir, p));
+        if (hits.length) return denyAdd(p, hits);
+      }
+      return "";
+    };
+    const checkAdd = async (frag, sid) => {
+      // fresh 取会话目录：session.move 后共享缓存（janitor 用，陈旧良性）会致错误 BLOCK
+      const s = await ctx.session.get({ sessionID: sid });
+      const dir = s?.location?.directory || s?.directory || ""; if (!dir) return "";
+      const toks = frag.trim().split(/\s+/);
+      const explicit = []; let afterDD = false;
+      const ai = toks.indexOf("add"); if (ai === -1) return ""; // 无 add 位置 token：词序列误中（如 grep "git add"）非真 add
+      for (let i = ai + 1; i < toks.length; i++) {
+        const x = toks[i];
+        if (!afterDD && x === "--") { afterDD = true; continue; }
+        if (!afterDD && x.startsWith("-")) continue;
+        const p = /^(".*"|'.*')$/.test(x) ? x.slice(1, -1) : x; // LLM 文本≠shell 分词：对称引号脱引号
+        if (p === "." || p === "./" || /[$*?[{~`]/.test(p)) return scanStatus(dir); // glob/brace/变量/命令替换/tilde 非静态 → 全扫描
+        explicit.push(p);
+      }
+      if (!explicit.length) return scanStatus(dir);
+      for (const p of explicit) {
+        const hits = markerHits(resolve(dir, p));
+        if (hits.length) return denyAdd(p, hits);
+      }
+      return "";
     };
 
     const evaluateClean = async (id) => {
@@ -303,6 +355,15 @@ export default {
           }
         }
         if (!block) block = checkCommit(cmd);
+        // git add 咽喉闸：逐含-add 分片检查（await 钩子内，同 janitor 注册纪律）
+        if (!block && /\bgit\s+add\b/.test(cmd)) {
+          if (!event?.sessionID) logF(`[${new Date().toISOString()}] add-gate skipped: bash before 无 sessionID（可观测性，同 saw-add 缝）`);
+          else for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
+            if (!/\bgit\s+add\b/.test(frag)) continue;
+            block = await checkAdd(frag, event.sessionID);
+            if (block) break;
+          }
+        }
         // 可观测性：worktree add 命令的 hook 触发与 sessionID 在场性（bash before 事件
         // 是否携带 sessionID 未实证——req-gate 实证仅覆盖 write 面，2026-12-09）
         if (/\bgit\s+worktree\s+add\b/.test(cmd)) {
