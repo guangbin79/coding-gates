@@ -153,6 +153,25 @@ if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'python3'; then
 else
   fail "syntax-check 缺失 python3 提示不拦 (rc=$rc)"
 fi
+# python3 探测正向：stubbin 补 python3 → 提示消失（在位→静默；无 python3 的构建机跳过此向）
+if command -v python3 >/dev/null 2>&1; then
+  ln -s "$(command -v python3)" "$SBX5/stubbin/python3"
+  out="$(PATH="$SBX5/stubbin" HOME="$SBX5" bash "$REPO/install.sh" syntax-check 2>&1)"; rc=$?
+  if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -q 'python3'; then
+    pass
+  else
+    fail "syntax-check 补齐 python3 后静默 (rc=$rc)"
+  fi
+fi
+# 异源守卫：预置异源目标 → 退出 1 且输出含拒绝覆盖（§1/4/5 同款第三查；置于 stubbin 双向之后不破坏 rc=0 期望）
+rm -f "$SBX5/.config/opencode/plugins/syntax-check.ts"
+echo foreign > "$SBX5/.config/opencode/plugins/syntax-check.ts"
+out="$(HOME="$SBX5" bash "$REPO/install.sh" syntax-check 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '拒绝覆盖'; then
+  pass
+else
+  fail "syntax-check 异源目标拒绝覆盖 (rc=$rc)"
+fi
 
 echo "passed=$passed failed=$failed"
 [ "$failed" -eq 0 ]
