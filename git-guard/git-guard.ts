@@ -69,7 +69,7 @@ export default {
       logF(`[${new Date().toISOString()}] ${line}`);
     };
 
-    const KILL = `豁免开关 GIT_GUARD_OFF=1（自担风险并须向用户披露）`;
+    const KILL = `豁免仅服务级生效：opencode serve 进程 env 设 GIT_GUARD_OFF=1 并重启服务（全部 git 闸失效，自担风险并须向用户披露）；常规解法＝按上述指引清理文件后重试`;
     const LINEAR = `[guard-v2.3] 线性历史铁律：禁 merge commit——git merge 须带 --ff-only 或 --squash（squash 整合不产生合并提交）；git pull 须带 --rebase/-r 或 --ff-only；--abort/--quit/--continue 不受限。来源 AGENTS.md「Git Worktree 铁律」（2026-12-09 用户裁定：多 agent 并行开发以 squash 整合）。`;
     const WT_RULE = `worktree 铁律：须 ../\${REPO}__wt-\${TYPE}-\${BRIEF}__\${MMDDHHMM}[-4位随机]，签出于仓库同级父目录、路径禁斜杠。`;
 

@@ -60,6 +60,12 @@ for (const c of blocked) {
     if (!String(e?.message).includes("[git-guard]")) { console.error("wrong error for " + c + ": " + e?.message); process.exit(3); }
   }
 }
+// ag-211c60：KILL 尾注须指明服务级豁免——命令前缀 env 只作用子进程，hook 不可见（真机实证）
+try { await call("git merge main"); console.error("NOT gated"); process.exit(6); }
+catch (e: any) {
+  if (!String(e?.message).includes("服务级生效")) { console.error("kill hint lacks service-level wording: " + e?.message); process.exit(6); }
+}
+console.log("hint-ok");
 const allowed = [
   "git merge --ff-only origin/main",
   "git merge --squash hotfix",       // squash 整合不产生 merge commit（2026-12-09 用户裁定放行）
@@ -103,6 +109,7 @@ console.log("behavior-ok");
 EOF
 if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
   ok "加载＋线性历史/worktree 矩阵（值参、--no-rebase token、复合命令切片、裸 merge）＋非 shell 不拦"
+  echo "$out" | grep -q "hint-ok" && ok "kill switch hint names service-level exemption" || bad "kill switch hint 未指服务级豁免: $out"
 else
   bad "行为断言失败: $out"
 fi
