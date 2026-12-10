@@ -1,6 +1,8 @@
 // syntax-check/syntax-check.ts — agent 写/改 .sh/.py 后自动跑语法检查，失败时把摘要追加进工具输出，当场喂回模型
 // 只做语法层（bash -n / ast.parse）；lint（shellcheck/ruff）不进钩子，避免既有欠账噪音
 // 通过时完全静默（零 context 开销）
+// 2.5.1 实测（2026-12-10 ses_da20a0df1ffeBWHuSyNGYo6dw3）：write 的 args 在 input.path（无 filePath）；
+// 结果文本在 result.output(string) 与 result.content([text]) 双字段——两处都追加，缺一则模型不可见
 import { execFile } from "node:child_process"
 
 const PY_SYNTAX_CHECK = `
@@ -20,8 +22,8 @@ except (UnicodeDecodeError, OSError) as e:
 function run(cmd, args) {
   return new Promise((resolve) => {
     execFile(cmd, args, { timeout: 10000 }, (err, stdout, stderr) => {
-      if (err && (err.code === "ENOENT" || err.code === "EACCES" || err.code === "EPERM")) return resolve(null) // 检查工具缺失/不可执行，静默跳过（runLint 同款）
-      resolve({ ok: !err, out: `${stdout}${stderr}`.trim() || (err && err.message) || "" }) // 空输出回退 err.message：超时/权限误报不成哑 FAIL
+      if (err && (err.code === "ENOENT" || err.code === "EACCES" || err.code === "EPERM")) return resolve(null) // 检查工具缺失/不可执行，静默跳过
+      resolve({ ok: !err, out: `${stdout}${stderr}`.trim() || (err && err.message) || "" })
     })
   })
 }
@@ -46,21 +48,29 @@ export default {
     if (process.env.SYNTAX_CHECK_OFF === "1") return
     await ctx.tool.hook("execute.after", async (event) => {
       try {
-        // 异步 handler 全身容错（兄弟同款纪律）：payload drift 只允许静默跳过，
-        // 任何 throw 都会成 unhandled rejection 掀翻 opencode server（Node≥15）
+        // 异步 handler 全身容错（兄弟同款纪律）：payload drift 只允许静默跳过
         if (event?.status !== "completed") return
         const tool = String(event?.tool || "")
         if (tool !== "write" && tool !== "edit") return
-        let file = String(event?.input?.filePath || "")
+        let file = String(event?.input?.filePath || event?.input?.path || "") // v2.5.1 write=args.path
         if (!file) return
-        if (!file.startsWith("/")) file = `${process.cwd()}/${file}` // cwd-relative drift：server cwd≠会话 cwd（兄弟插件同款防御，e2e S10 实证）
+        if (!file.startsWith("/")) file = `${process.cwd()}/${file}`
         if (!/\.(sh|py)$/i.test(file)) return
         const report = await check(file)
         if (!report) return
+        const suffix = `\n\n[syntax-check] ${report}`
         if (event.result && typeof event.result.output === "string") {
-          event.result.output = `${event.result.output}\n\n[syntax-check] ${report}`
+          event.result.output = `${event.result.output}${suffix}`
         }
-      } catch {} // import 限 node:child_process，无 logF 面——自身异常静默吞（fail-open）
+        if (event.result && Array.isArray(event.result.content)) {
+          for (const c of event.result.content) {
+            if (c?.type === "text" && typeof c.text === "string") {
+              c.text = `${c.text}${suffix}` // 模型可见文本走 content——只写 output 则不可见（2.5.1 实测）
+              break
+            }
+          }
+        }
+      } catch {} // 自身异常静默吞（fail-open），禁掀翻 server
     })
   },
 }
