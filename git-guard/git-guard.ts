@@ -21,7 +21,9 @@
 //   （nudge 兜底，不误删）；
 // - 命令文本启发式：引号字面量含违规形态会误拦（fail-close，2026-12-09 sed 实证），
 //   子壳/别名封装可绕过（fail-open）——升级条件：实际事故。
-// - add 闸 fail-open 面：commit -a 隐式暂存、目录级 add、子壳/空格引号/pathspec 魔法/仓子目录 cwd 漂移——升级条件：实际漏拦事故。
+// - add 闸 fail-open 面：commit -a 隐式暂存、目录级 add、子壳/空格引号/pathspec 魔法——
+//   升级条件：实际漏拦事故。仓子目录 cwd 漂移已收敛（v2.4 cd 前缀静态锚，ag-276e7d）；
+//   子壳内 cd/变量 cd 仍盲，经 anchor-miss/anchor-fallback dbg 可观测。
 //
 // Kill switch: GIT_GUARD_OFF=1 → setup 注册零 hook（插件惰性）。
 // GIT_GUARD_DEBUG=1 → 评估行落 <TMPDIR||/tmp>/opencode/git-guard/guard-debug.log。
@@ -231,7 +233,8 @@ export default {
       try {
         if (statSync(abs).size > 8_388_608) return []; // shortcut: >8MB 不整读防宿主 OOM，升级条件：大文件带标记漏拦事故
         return readFileSync(abs, "utf8").split(/\r?\n/).flatMap((l, i) => (CONFLICT_LINE.test(l) ? [i + 1] : []));
-      } catch {
+      } catch (e) {
+        if (e?.code === "ENOENT") dbg(`anchor-miss ${abs}`); // 目录锚落空可观测（ag-276e7d），不再静默
         return []; // 已删/目录读不到：跳过不误拦
       }
     };
@@ -246,9 +249,37 @@ export default {
       }
       return "";
     };
-    const checkAdd = async (frag, sid) => {
-      const s = await ctx.session.get({ sessionID: sid }); // fresh 取目录：session.move 后共享缓存（janitor 用，陈旧良性）会致错误 BLOCK
-      const dir = s?.location?.directory || s?.directory || ""; if (!dir) return "";
+    // cd 片段 → 静态目标字面量（add 目录态扫描用）：~ 展开 HOME；裸 cd=HOME；变量/
+    // 命令替换/cd - 非静态 → null（保持原锚，dbg anchor-fallback）。子壳内 cd 天然不落
+    // 语句位，残盲区靠 markerHits 的 anchor-miss 可观测（ag-276e7d）
+    const HOME_DIR = process.env.HOME || "";
+    const cdTargetOf = (t) => {
+      let arg = t.replace(/^cd\s+/, "").trim() || "~";
+      arg = /^(".*"|'.*')$/.test(arg) ? arg.slice(1, -1) : arg; // 对称引号脱引号（同 checkAdd）
+      if (arg === "-" || /[$`]/.test(arg)) {
+        dbg(`anchor-fallback cd 非静态字面量: ${t.slice(0, 80)}`);
+        return null;
+      }
+      if (arg === "~") arg = HOME_DIR;
+      else if (arg.startsWith("~/")) arg = HOME_DIR + arg.slice(1);
+      if (!arg) {
+        dbg(`anchor-fallback cd 展开为空（HOME 未设？）: ${t.slice(0, 80)}`);
+        return null;
+      }
+      return arg;
+    };
+    const checkAdd = async (frag, sid, cwd = "") => {
+      // 目录锚：①本 add 片段前最后一个静态 cd 目标（绝对即用，相对对会话目录解析）
+      // ②session location——命令内 cd 跨仓后真实 cwd≠会话目录，单靠②会放行
+      //（ag-276e7d 真机探针）；双缺 skip 照旧。
+      let dir = "";
+      if (cwd.startsWith("/")) dir = cwd;
+      else {
+        const s = sid ? await ctx.session.get({ sessionID: sid }) : null; // fresh 取目录：session.move 后共享缓存（janitor 用，陈旧良性）会致错误 BLOCK
+        const sess = s?.location?.directory || s?.directory || "";
+        dir = cwd && sess ? resolve(sess, cwd) : sess;
+      }
+      if (!dir) return "";
       const toks = frag.trim().split(/\s+/);
       const explicit = []; let afterDD = false;
       const ai = toks.indexOf("add"); if (ai === -1) return ""; // 无 add 位置 token：词序列误中（如 grep "git add"）非真 add
@@ -354,12 +385,22 @@ export default {
           }
         }
         if (!block) block = checkCommit(cmd);
-        // git add 咽喉闸：逐含-add 分片检查（await 钩子内，同 janitor 注册纪律）
+        // git add 咽喉闸：逐含-add 分片检查（await 钩子内，同 janitor 注册纪律）。
+        // 目录态线性扫描：cd 片段更新目录态、add 片段消费当前态（即本片段前最后一个
+        // cd）；锚解析在 checkAdd；无 sessionID 时静态 cd 锚仍生效（ag-276e7d）
         if (!block && /\bgit\s+add\b/.test(cmd)) {
-          if (!event?.sessionID) logF(`[${new Date().toISOString()}] add-gate skipped: bash before 无 sessionID（可观测性，同 saw-add 缝）`);
-          else for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
-            if (!/\bgit\s+add\b/.test(frag)) continue;
-            block = await checkAdd(frag, event.sessionID);
+          if (!event?.sessionID) logF(`[${new Date().toISOString()}] add-gate: bash before 无 sessionID，仅 cd 锚生效（可观测性，同 saw-add 缝）`);
+          let cwd = ""; // ""=未见静态 cd → checkAdd 回退 session location
+          for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
+            const t = frag.trim();
+            if (!t) continue;
+            if (/^cd(\s|$)/.test(t)) {
+              const d = cdTargetOf(t);
+              if (d !== null) cwd = d.startsWith("/") || !cwd ? d : resolve(cwd, d);
+              continue;
+            }
+            if (!/\bgit\s+add\b/.test(t)) continue;
+            block = await checkAdd(t, event.sessionID, cwd);
             if (block) break;
           }
         }

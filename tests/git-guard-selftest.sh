@@ -190,11 +190,19 @@ printf '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> feat\n' > "$ADDREPO/co
 echo clean > "$ADDREPO/clean.txt"; printf 'Title\n=======\n\nsection\n' > "$ADDREPO/separator.md"
 printf '<<<<<<< HEAD\npartial\n=======\n' > "$ADDREPO/fossil.txt"
 
+# cd 前缀锚夹具（ag-276e7d）：B 仓含三标记 conflict.txt；会话锚仓 CDREPO 无标记——
+# cd 后的 BLOCK 只能来自 B 仓文件，证明锚随 cd 移动而非停在会话目录
+BREPO="$SCRATCH/brepo"; mkdir -p "$BREPO"
+printf '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> feat\n' > "$BREPO/conflict.txt"
+CDREPO="$SCRATCH/cleanrepo"; mkdir -p "$CDREPO"; echo x > "$CDREPO/other.txt"
+export GIT_GUARD_DEBUG=1  # 对照用例须证 anchor-miss 盲区可观测
+
 cat > "$SCRATCH/addgate.ts" <<EOF
 let cb: any = null;
+let sess = "$ADDREPO";  // 会话目录可切换：cd 锚用例切到无标记仓
 const ctx: any = {
   tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
-  session: { get: async () => ({ parentID: null, location: { directory: "$ADDREPO" } }) },
+  session: { get: async () => ({ parentID: null, location: { directory: sess } }) },
   event: { subscribe: async function* () { return; } },
 };
 const cleanup = (await import("$PLUGIN")).default.setup(ctx);
@@ -210,6 +218,11 @@ const cases: Array<[string, () => Promise<void>]> = [
   ["c", async () => { await call("git add separator.md"); }],  // 仅 ======= setext/RST 形态放行
   ["d", async () => { await wantBlock("git add fossil.txt", "fossil.txt"); }],
   ["f", async () => { await call("git status --porcelain"); await call("git commit -m \"chore: allow clean adds\""); }],
+  ["cd", async () => {
+    sess = "$CDREPO";  // 会话锚仓无 conflict.txt：拦只能来自 cd 锚命中的 B 仓文件
+    await wantBlock("cd $BREPO && git add conflict.txt", "conflict.txt 第 1,5 行");
+    await call("git add conflict.txt");  // 对照：无 cd → 锚回退会话目录（无该文件）放行
+  }],
 ];
 for (const [name, f] of cases) await f().then(() => console.log("CASE " + name + " PASS")).catch((e: any) => { console.error("CASE " + name + " FAIL: " + (e?.message ?? e)); process.exit(2); });
 cleanup(); console.log("addgate-ok");
@@ -220,6 +233,9 @@ if out="$(bun run "$SCRATCH/addgate.ts" 2>&1)"; then
   echo "$out" | grep -q "CASE b PASS" && echo "$out" | grep -q "CASE f PASS" && ok "b/f：干净文件放行＋非 git add 命令不受影响" || bad "b/f 未过: $out"
   addok c "c：仅 ======= 分隔行（setext/RST）放行"
   addok d "d：部分化石（<<<+===，无 >>>）拦"
+  addok cd "resolves add anchor from cd prefix"
+  grep -q "anchor-miss $CDREPO/conflict.txt" "${TMPDIR:-/tmp}/opencode/git-guard/guard-debug.log" 2>/dev/null \
+    && ok "anchor-miss dbg：对照用例锚落空路径落日志可观测" || bad "anchor-miss dbg 未落盘"
 else bad "add 闸断言失败: $out"
 fi
 if GIT_GUARD_OFF=1 bun -e 'const ctx = { tool: { hook: () => process.exit(1) } }; const m = await import("'"$PLUGIN"'"); m.default.setup(ctx);' >/dev/null 2>&1; then ok "e：GIT_GUARD_OFF=1 → 零 hook 全放行"; else bad "e kill switch 失效"; fi
