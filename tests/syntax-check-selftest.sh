@@ -25,6 +25,7 @@ printf 'if then fi\n'           > "$B/bad.sh"     # bash -n 语法错
 printf 'print("hi")\n'          > "$B/good.py"
 printf 'import os\nx = no_such_name\n' > "$B/viol.py"  # ruff F401+F821 违规
 printf 'def f(:\n'              > "$B/bad.py"
+printf '\xef\xbb\xbfprint("bom ok")\n' > "$B/bom.py"  # UTF-8 BOM：真解释器/ruff 都收，wrapper 不得假 FAIL
 printf 'if then fi\n'           > "$A/good.sh"    # cwd 侧坏语法 .sh：回落 cwd 即触发 bash -n FAIL，用来抓住「假 FAIL」与解析错向
 printf 'def f(:\n'              > "$A/bad.py"     # fail-open 场景：回落 cwd 命中它才报且路径可辨
 
@@ -69,6 +70,8 @@ if (scenario === "resolve") {
   if (!has(await call("bad.py", "write"), "python syntax FAIL")) die("write 工具事件未进检查（2.5.1 write=args.path 形态）")
 } else if (scenario === "shsyntax") {
   if (!has(await call("bad.sh"), "bash -n FAIL")) die("bash -n 语法错未报 FAIL")
+} else if (scenario === "pybom") {
+  if (!clean(await call("bom.py"))) die("BOM .py 假 FAIL（wrapper 须用 utf-8-sig）")
 } else if (scenario === "shellcheck2") {
   if (!has(await call("good.sh"), "shellcheck FAIL")) die("shellcheck exit≥2 未报 FAIL")
 } else if (scenario === "shellcheck1") {
@@ -98,6 +101,7 @@ if out="$(run_drv pysyntax)";    then ok "② 语法坏 .py（input.path）报 p
 if out="$(run_drv pysyntax_fp)"; then ok "②b input.filePath 臂报 python syntax FAIL"; else bad "②b: $out"; fi
 if out="$(run_drv writetool)";   then ok "②c write 工具事件（args.path）进检查"; else bad "②c: $out"; fi
 if out="$(run_drv shsyntax)";    then ok "③a bash -n 语法错报 FAIL"; else bad "③a: $out"; fi
+if out="$(run_drv pybom)";       then ok "③a2 UTF-8 BOM .py 不假 FAIL（utf-8-sig）"; else bad "③a2: $out"; fi
 
 # ③ exit≥2/exit 1 语义用假 shellcheck 钉死（不依赖真工具版本行为）；真工具在场再加测真跑
 FAKEBIN="$SCRATCH/fakebin"; mkdir -p "$FAKEBIN"

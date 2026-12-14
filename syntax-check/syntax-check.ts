@@ -12,7 +12,7 @@ import { resolve } from "node:path"
 const PY_SYNTAX_CHECK = `
 import ast, sys
 try:
-    ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])
+    ast.parse(open(sys.argv[1], encoding="utf-8-sig").read(), sys.argv[1]) # utf-8-sig 剥 BOM：真解释器/ruff 都收 BOM，wrapper 拒即假 FAIL（评审环 B册 F1）
 except SyntaxError as e:
     print(f"{e.filename}:{e.lineno}:{e.offset}: {e.msg}")
     sys.exit(1)
