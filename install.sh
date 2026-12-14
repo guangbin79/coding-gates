@@ -4,7 +4,7 @@
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
-# syntax-check 目标附加探测 python3（可选执行器），缺失 stderr 提示不拦截。
+# syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖），缺失 stderr 提示不拦截。
 set -euo pipefail
 
 usage() {
@@ -53,11 +53,22 @@ EOF
   return 0
 }
 
-# py_hint：探测 python3（syntax-check 的 .py 语法检查执行器），缺失 stderr 一行提示——
-# .py 检查将静默跳过、.sh 检查（bash -n）不受影响、建议安装；恒返回 0——不代装、不拦截（仅 syntax-check 分支调用）。
-py_hint() {
-  command -v python3 >/dev/null 2>&1 && return 0
-  echo "提示：未检测到 python3 —— syntax-check 的 .py 语法检查将静默跳过（.sh 检查不受影响）。建议安装 python3。" >&2
+# deps_hint：探测 syntax-check 运行时依赖（python3 .py 语法执行器、shellcheck .sh lint、ruff .py lint），
+# 缺任一件向 stderr 打缺失清单与安装指引，对应层静默降级；恒返回 0——不代装、不拦截（仅 syntax-check 分支调用）。
+deps_hint() {
+  local missing=""
+  command -v python3 >/dev/null 2>&1 || missing="python3"
+  command -v shellcheck >/dev/null 2>&1 || missing="${missing:+$missing、}shellcheck"
+  command -v ruff >/dev/null 2>&1 || missing="${missing:+$missing、}ruff"
+  [ -n "$missing" ] || return 0
+  # 提示尽力而为：stderr 不可写（如 2>&-）时吞掉写失败，不改安装器退出码
+  {
+    echo "提示：未检测到 syntax-check 运行时依赖（缺失：$missing）——对应检查层将静默跳过，其余层不受影响。建议安装："
+    [[ "$missing" == *python3* ]] && echo "  apt install python3      # .py 语法检查执行器"
+    [[ "$missing" == *shellcheck* ]] && echo "  apt install shellcheck   # .sh lint 层"
+    [[ "$missing" == *ruff* ]] && echo "  pip install ruff         # .py lint 层"
+    true
+  } >&2 || true
   return 0
 }
 
@@ -96,7 +107,7 @@ case "$1" in
     ;;
   syntax-check)
     link "$PLUGINS/syntax-check.ts" "$REPO/syntax-check/syntax-check.ts"
-    py_hint
+    deps_hint
     ;;
   *) usage ;;
 esac
