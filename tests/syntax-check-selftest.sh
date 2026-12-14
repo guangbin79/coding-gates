@@ -5,7 +5,8 @@
 #      ①b session 仅 directory 无 location 的中间兜底链
 #      ①c session 查询炸 → 回落 cwd（fail-open，按 FAIL 输出里的解析路径判定目标，非空洞过）
 #      ②语法坏 .py 报 python syntax FAIL（input.path 与 input.filePath 两臂都断言）
-#      ③bash -n 语法错 FAIL；shellcheck exit≥2 报 FAIL 且 exit 1 静默（假 binary 钉语义）、真 shellcheck exit 1 欠账静默、ruff 违规报 FAIL（工具缺失 skip 不红）
+#      ③bash -n 语法错 FAIL；shellcheck 非零即 FAIL（-S warning 二钉：假 binary 钉 exit 1=FAIL、exit 0=静默、exit≥2=FAIL）、
+#        真 shellcheck info 级（SC2086）静默＋warning 级（SC2034）报 FAIL、ruff 违规报 FAIL（工具缺失 skip 不红）
 #      ④SYNTAX_CHECK_OFF=1 → 零 hook；正向断言一律要求 output 与 content 双字段同时带摘要（2.5.1 实测缺一则模型不可见）
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,8 +20,9 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
 
 A="$SCRATCH/a"; B="$SCRATCH/b"   # A=driver/server cwd（≠工作区根），B=会话工作区根
 mkdir -p "$A" "$B"
-printf 'echo ok\n'              > "$B/good.sh"
-printf '#!/bin/sh\necho $foo\n' > "$B/style.sh"   # 真 shellcheck → exit 1（有欠账即 1，与级别无关）
+printf '#!/bin/sh\necho ok\n'    > "$B/good.sh"    # 须真净：无 shebang 会吃 SC2148(error)，二钉后 exit 1 即 FAIL，①/①b 误红
+printf '#!/bin/sh\nfoo="a b"\necho $foo\n' > "$B/info.sh"  # 真 shellcheck -S warning → SC2086(info) 被过滤，exit 0 静默（注意 echo $foo 无赋值时是 SC2154 warning，非 info）
+printf '#!/bin/sh\nfoo=1\n'          > "$B/warn.sh"  # 真 shellcheck -S warning → SC2034(warning)，exit 1 FAIL
 printf 'if then fi\n'           > "$B/bad.sh"     # bash -n 语法错
 printf 'print("hi")\n'          > "$B/good.py"
 printf 'import os\nx = no_such_name\n' > "$B/viol.py"  # ruff F401+F821 违规
@@ -75,7 +77,12 @@ if (scenario === "resolve") {
 } else if (scenario === "shellcheck2") {
   if (!has(await call("good.sh"), "shellcheck FAIL")) die("shellcheck exit≥2 未报 FAIL")
 } else if (scenario === "shellcheck1") {
-  if (!clean(await call("style.sh"))) die("shellcheck exit 1 未静默")
+  if (!has(await call("good.sh"), "shellcheck FAIL")) die("shellcheck exit 1 未报 FAIL（二钉非零即报）")
+} else if (scenario === "shellcheck0") {
+  if (!clean(await call("good.sh"))) die("shellcheck exit 0 未静默")
+} else if (scenario === "shellcheckreal") {
+  if (!has(await call("warn.sh"), "shellcheck FAIL")) die("真 shellcheck warning 级（SC2034）未报 FAIL")
+  if (!clean(await call("info.sh"))) die("真 shellcheck info 级（SC2086）未被 -S warning 过滤")
 } else if (scenario === "ruff") {
   if (!has(await call("viol.py"), "ruff FAIL")) die("ruff 违规未报 FAIL")
   if (!clean(await call("good.py"))) die("ruff 干净 .py 不静默")
@@ -103,13 +110,14 @@ if out="$(run_drv writetool)";   then ok "②c write 工具事件（args.path）
 if out="$(run_drv shsyntax)";    then ok "③a bash -n 语法错报 FAIL"; else bad "③a: $out"; fi
 if out="$(run_drv pybom)";       then ok "③a2 UTF-8 BOM .py 不假 FAIL（utf-8-sig）"; else bad "③a2: $out"; fi
 
-# ③ exit≥2/exit 1 语义用假 shellcheck 钉死（不依赖真工具版本行为）；真工具在场再加测真跑
+# ③ 非零即 FAIL 语义用假 shellcheck 钉死（不依赖真工具版本行为）；真工具在场再加测 -S warning 分级
 FAKEBIN="$SCRATCH/fakebin"; mkdir -p "$FAKEBIN"
 printf '#!/usr/bin/env bash\nexit "$SC_FAKE_EXIT"\n' > "$FAKEBIN/shellcheck"; chmod +x "$FAKEBIN/shellcheck"
 if out="$(SC_FAKE_EXIT=2 PATH="$FAKEBIN:$PATH" run_drv shellcheck2)"; then ok "③b shellcheck exit≥2 报 FAIL（假 binary 钉语义）"; else bad "③b: $out"; fi
-if out="$(SC_FAKE_EXIT=1 PATH="$FAKEBIN:$PATH" run_drv shellcheck1)"; then ok "③c shellcheck exit 1 静默（假 binary 钉语义）"; else bad "③c: $out"; fi
+if out="$(SC_FAKE_EXIT=1 PATH="$FAKEBIN:$PATH" run_drv shellcheck1)"; then ok "③b2 shellcheck exit 1 报 FAIL（假 binary 钉二钉语义）"; else bad "③b2: $out"; fi
+if out="$(SC_FAKE_EXIT=0 PATH="$FAKEBIN:$PATH" run_drv shellcheck0)"; then ok "③c shellcheck exit 0 静默（假 binary 钉语义）"; else bad "③c: $out"; fi
 if command -v shellcheck >/dev/null 2>&1; then
-  if out="$(run_drv shellcheck1)"; then ok "③d 真 shellcheck exit 1（SC2086 级欠账）静默"; else bad "③d: $out"; fi
+  if out="$(run_drv shellcheckreal)"; then ok "③d 真 shellcheck -S warning：info（SC2086）静默＋warning（SC2034）FAIL"; else bad "③d: $out"; fi
 else
   ok "③d 真 shellcheck 缺失，skip"
 fi

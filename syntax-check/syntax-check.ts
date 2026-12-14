@@ -1,6 +1,6 @@
 // syntax-check/syntax-check.ts — agent 写/改 .sh/.py 后自动跑语法检查，失败时把摘要追加进工具输出，当场喂回模型
-// 语法层 bash -n / ast.parse；lint 分层进反射：shellcheck 仅 exit≥2 报 FAIL、exit 1 静默（0.9.0 实测语义：
-// exit 1=发现任意级欠账、exit≥2=couldn't-check 类工具错——派发方钉死，勿改），ruff 非零即报（0.17.6 实测，
+// 语法层 bash -n / ast.parse；lint 分层进反射：shellcheck 带 -S warning，非零即报 FAIL（二钉 2026-12-14，
+// 0.9.0 实测：info 级被 -S 过滤不上报→exit 0 静默，warning+/语法错→exit 1 FAIL，couldn't-check 工具错→exit≥2 FAIL），ruff 非零即报（0.17.6 实测，
 // 存量 .py 已全绿，新欠账即期 nudge 属预期）
 // 通过时完全静默（零 context 开销）
 // 2.5.1 实测（2026-12-10 ses_da20a0df1ffeBWHuSyNGYo6dw3）：write 的 args 在 input.path（无 filePath）；
@@ -38,9 +38,9 @@ async function check(file) {
   if (!existsSync(file)) return null // 写后即删竞态：无对象可查即静默（py wrapper FileNotFoundError→0 同语义，防 lint 层假 FAIL）
   const parts = []
   if (/\.sh$/i.test(file)) {
-    const [r, sc] = await Promise.all([run("bash", ["-n", file]), run("shellcheck", ["-x", file])])
+    const [r, sc] = await Promise.all([run("bash", ["-n", file]), run("shellcheck", ["-x", "-S", "warning", file])]) // 单元素 "-S warning" 实测 exit 4（severity 解析失败），须拆两 argv
     if (r && !r.ok) parts.push(`bash -n FAIL: ${brief(r.out)}`)
-    if (sc && !sc.ok && sc.code !== 1) parts.push(`shellcheck FAIL: ${brief(sc.out)}`) // 派发方钉死：exit 1 静默，exit≥2 报 FAIL
+    if (sc && !sc.ok) parts.push(`shellcheck FAIL: ${brief(sc.out)}`) // 二钉（2026-12-14）：-S warning 下非零即 FAIL（0=干净静默，1=warning+/语法错，≥2=工具错）
   }
   if (/\.py$/i.test(file)) {
     const [r, rf] = await Promise.all([run("python3", ["-c", PY_SYNTAX_CHECK, file]), run("ruff", ["check", file])])
