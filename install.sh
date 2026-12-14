@@ -4,7 +4,8 @@
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
-# syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖），缺失 stderr 提示不拦截。
+# syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖），缺失先按映射 try_install 自动安装
+# （GATES_AUTO_INSTALL=0 豁免：跳过一切安装尝试恢复纯提示，沙箱/验证门专用），复检仍缺 stderr 提示不拦截。
 set -euo pipefail
 
 usage() {
@@ -53,20 +54,62 @@ EOF
   return 0
 }
 
+# probe <tool>：PATH 首个命中须可执行才算在——command -v 会静默跳过非可执行占位（假 binary 隔离失效），
+# 故逐目录扫描：首个含同名文件的目录即裁决（显式 return，缺失判定不靠 rc 继承——B册终闸 F2）。
+probe() {
+  local d
+  local -a dirs
+  IFS=: read -ra dirs <<< "$PATH"
+  for d in "${dirs[@]}"; do
+    if [ -f "$d/$1" ]; then
+      [ -x "$d/$1" ] && return 0
+      return 1
+    fi
+  done
+  return 1
+}
+
+# try_install <tool>：缺依赖按映射尝试自动安装（输出全吞，成败由调用方复检裁定）；恒不拦截。
+# 仅 Linux；apt-get 用绝对路径——sudo 无 secure_path 的系统上裸名按调用者 PATH 解析，可被劫持到 root 执行位（C册终闸 F1）；
+# sudo -n 免交互，无 sudo/无缓存即失败；ruff 走 pip3 --user 免 sudo，无 pip3 fallback 装 python3-pip。
+try_install() {
+  [ "$(uname -s)" = "Linux" ] || return 1
+  case "$1" in
+    python3) sudo -n /usr/bin/apt-get install -y python3 >/dev/null 2>&1 ;;
+    shellcheck) sudo -n /usr/bin/apt-get install -y shellcheck >/dev/null 2>&1 ;;
+    ruff)
+      if command -v pip3 >/dev/null 2>&1; then
+        pip3 install --user ruff >/dev/null 2>&1
+      else
+        sudo -n /usr/bin/apt-get install -y python3-pip >/dev/null 2>&1 && pip3 install --user ruff >/dev/null 2>&1
+      fi
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # deps_hint：探测 syntax-check 运行时依赖（python3 .py 语法执行器、shellcheck .sh lint、ruff .py lint），
-# 缺任一件向 stderr 打缺失清单与安装指引，对应层静默降级；恒返回 0——不代装、不拦截（仅 syntax-check 分支调用）。
+# 缺失先 try_install（GATES_AUTO_INSTALL=0 豁免跳过一切安装尝试），复检仍缺/不可行者打原提示兜底；
+# 恒返回 0——不拦截部署（仅 syntax-check 分支调用）。
 deps_hint() {
-  local missing=""
-  command -v python3 >/dev/null 2>&1 || missing="python3"
-  command -v shellcheck >/dev/null 2>&1 || missing="${missing:+$missing、}shellcheck"
-  command -v ruff >/dev/null 2>&1 || missing="${missing:+$missing、}ruff"
+  local missing="" remain="" t
+  probe python3 || missing="python3"
+  probe shellcheck || missing="${missing:+$missing }shellcheck"
+  probe ruff || missing="${missing:+$missing }ruff"
   [ -n "$missing" ] || return 0
+  if [ "${GATES_AUTO_INSTALL:-1}" != "0" ]; then
+    # shellcheck disable=SC2086 # 缺失清单空格分词逐项安装
+    for t in $missing; do try_install "$t" || true; done
+  fi
+  # shellcheck disable=SC2086
+  for t in $missing; do probe "$t" || remain="${remain:+$remain、}$t"; done
+  [ -n "$remain" ] || return 0
   # 提示尽力而为：stderr 不可写（如 2>&-）时吞掉写失败，不改安装器退出码
   {
-    echo "提示：未检测到 syntax-check 运行时依赖（缺失：$missing）——对应检查层将静默跳过，其余层不受影响。建议安装："
-    [[ "$missing" == *python3* ]] && echo "  apt install python3      # .py 语法检查执行器"
-    [[ "$missing" == *shellcheck* ]] && echo "  apt install shellcheck   # .sh lint 层"
-    [[ "$missing" == *ruff* ]] && echo "  pip install ruff         # .py lint 层"
+    echo "提示：未检测到 syntax-check 运行时依赖（缺失：$remain）——对应检查层将静默跳过，其余层不受影响。建议安装："
+    [[ "$remain" == *python3* ]] && echo "  apt install python3      # .py 语法检查执行器"
+    [[ "$remain" == *shellcheck* ]] && echo "  apt install shellcheck   # .sh lint 层"
+    [[ "$remain" == *ruff* ]] && echo "  pip install ruff         # .py lint 层"
     true
   } >&2 || true
   return 0

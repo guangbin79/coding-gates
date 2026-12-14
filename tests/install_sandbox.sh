@@ -3,6 +3,9 @@
 # 断言三目标部署落点/幂等重跑/异源守卫，passed=N failed=M，FAIL 非零退出。
 set -u
 
+# 铁律 C：沙箱路径绝不触发真实安装——install.sh 自动安装一律经此开关走纯提示分支（A册终闸 F1 结构闭合）
+export GATES_AUTO_INSTALL=0
+
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 passed=0 failed=0
 
