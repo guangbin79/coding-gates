@@ -11,6 +11,7 @@ PLUGIN="$ROOT/settle-auto/settle-auto.ts"
 command -v bun >/dev/null 2>&1 || { echo "settle-auto-selftest: bun unavailable, abort"; exit 127; }
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/settle-auto-selftest.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
+export TMPDIR="$SCRATCH"   # 插件日志目录 = $TMPDIR/opencode/settle-auto —— 观测断言用
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
@@ -82,6 +83,52 @@ if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
   ok "编辑→空闲→代跑 settle→注入（三信号指引）；窗口关闭/冷却/子会话三防环门全拦"
 else
   bad "行为断言失败: $out"
+fi
+
+# ⑤ 观测性：成功 → done 行无条件落盘（无 DEBUG 门）；失败 → rc/sig + stderr 片段落盘
+LOG="$SCRATCH/opencode/settle-auto/debug.log"
+if grep -q "settle done sid=ses_A_top" "$LOG" 2>/dev/null && grep -q "actions=1" "$LOG" 2>/dev/null; then
+  ok "settle done 行无条件落盘（含 actions 数，无 DEBUG 门）"
+else
+  bad "debug.log 缺 settle done 行（观测缺口回归）"
+fi
+
+cat > "$SCRATCH/stub-settle-fail" <<'STUB_EOF'
+#!/usr/bin/env bash
+echo "boom: probe dead" >&2
+exit 1
+STUB_EOF
+chmod +x "$SCRATCH/stub-settle-fail"
+
+cat > "$SCRATCH/failure.ts" <<TS_EOF
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const poll = async (f: () => boolean, ms = 2000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (f()) return true; await sleep(20); }
+  return f();
+};
+const q: any[] = [];
+const ctx: any = {
+  tool: { hook: (ev: string, f: any) => { if (ev === "execute.after") (ctx as any).after = f; } },
+  session: { get: async () => ({ parentID: null, location: { directory: "$SCRATCH" } }), prompt: async () => {} },
+  event: { subscribe: async function* () { let i = 0; while (true) { while (i >= q.length) { if ((q as any).closed) return; await sleep(20); } yield q[i++]; } } },
+};
+process.env.SETTLE_AUTO_CMD = "$SCRATCH/stub-settle-fail";
+const m = await import("$PLUGIN");
+const cleanup = m.default.setup(ctx);
+ctx.after({ tool: "write", sessionID: "ses_F_top", input: {} });
+q.push({ type: "session.execution.succeeded", data: { sessionID: "ses_F_top" } });
+await poll(() => false, 1500);
+(q as any).closed = true;
+cleanup();
+console.log("failure-run-done");
+TS_EOF
+if out="$(bun run "$SCRATCH/failure.ts" 2>&1)"; then :; else bad "failure.ts 崩: $out"; fi
+if grep -q "settle failed sid=ses_F_top" "$LOG" 2>/dev/null \
+   && grep -Eq "settle failed sid=ses_F_top.*rc=1" "$LOG" 2>/dev/null; then
+  ok "settle failed 行含 rc/sig 细节与 stderr 片段"
+else
+  bad "失败日志缺 rc/sig/stderr 细节"
 fi
 
 cat > "$SCRATCH/off.ts" <<EOF

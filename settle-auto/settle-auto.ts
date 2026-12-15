@@ -65,25 +65,36 @@ export default {
     const nudgedAt = new Map(); // sid -> last nudge ts（注入冷却）
     const idleTimers = new Map(); // sid -> pending Timeout（空闲门：更近完成取消重挂）
 
-    // settle 代跑：piped execFile，30s SIGKILL 超时；失败 resolve null（调用方清资格＋落盘）
+    // settle 代跑：piped execFile，30s SIGKILL 超时；失败 resolve null（调用方清资格＋落盘）。
+    // 观测性（2026-12-15 事故）：done 行无条件落盘（原 DEBUG 门控致 202 连败潜伏 4 天无人见）；
+    // 失败行区分 rc≠0 / 超时 SIGKILL 并带 stderr 片段（原 err.message 两种形态不可分）。
     const runSettle = (dir, sid) =>
       new Promise((resolve) => {
+        const t0 = Date.now();
         execFile(
           SETTLE_CMD,
           ["settle", "--project", dir, "--session", sid, "--json"],
           { maxBuffer: 16 * 1024 * 1024, timeout: 30_000, killSignal: "SIGKILL" },
-          (err, stdout) => {
+          (err, stdout, stderr) => {
+            const dur = Date.now() - t0;
             if (err) {
-              logF(`[${new Date().toISOString()}] settle failed sid=${sid}: ${err.message}`);
+              const why = err.killed ? `timeout sig=${err.signal ?? "?"}` : `rc=${err.code ?? "?"}`;
+              const tail = String(stderr ?? "").trim().replace(/\s+/g, " ").slice(0, 160);
+              logF(`[${new Date().toISOString()}] settle failed sid=${sid}: ${why} ${dur}ms stderr=${tail}`);
               resolve(null);
               return;
             }
+            let out = null;
             try {
-              resolve(JSON.parse(String(stdout ?? "{}")));
+              out = JSON.parse(String(stdout ?? "{}"));
             } catch {
-              logF(`[${new Date().toISOString()}] settle output not JSON sid=${sid}`);
+              logF(`[${new Date().toISOString()}] settle output not JSON sid=${sid}: ${dur}ms`);
               resolve(null);
+              return;
             }
+            const n = Array.isArray(out?.agent_actions) ? out.agent_actions.length : 0;
+            logF(`[${new Date().toISOString()}] settle done sid=${sid}: ${dur}ms actions=${n}`);
+            resolve(out);
           },
         );
       });
