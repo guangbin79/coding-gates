@@ -8,6 +8,8 @@ Three development quality gates for [opencode](https://opencode.ai) v2 as a stan
 
 > **Super Agent pillars**: this repo is the **discipline** pillar (req-gate entry gate + goal-gate goal qualification + review-loop exit loop + recall-check/syntax-check post-write gates). The other two: [opencode-agora](https://github.com/guangbin79/opencode-agora) (**orchestration**, the dispatch Router) · [silicon-memory](https://github.com/guangbin79/silicon-memory) (**memory**, memory/state separation). Memory feeds decisions, discipline produces acceptance, orchestration strings the loop — together they form the super agent implementation.
 
+![Super Agent pillars architecture](docs/img/super-agent-pillars.png)
+
 ## Quick Start
 
 Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. The review-loop review matrix optionally pairs with [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md): without it the final gate still runs its zero-shared review as usual, but the ocr quick screen and the "ocr clean" exemption are unavailable — `./install.sh review-loop` detects the missing pieces and prints an install hint to stderr (never blocks, never installs). syntax-check additionally probes `python3` and `bun` (optional): when missing they print a one-line stderr hint (never blocks, never installs) and the corresponding layers are silently skipped — the other layers are unaffected.

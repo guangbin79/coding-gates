@@ -8,6 +8,8 @@
 
 > **Super Agent 三支柱**：本仓为「纪律」支柱（req-gate 进门闸＋goal-gate 目标资格审查＋review-loop 出门评审环＋recall-check/syntax-check 写后闸）。另两根：[opencode-agora](https://github.com/guangbin79/opencode-agora)（「编排」，调度 Router）· [silicon-memory](https://github.com/guangbin79/silicon-memory)（「记忆」，存算分离）。记忆指导决策、纪律产出验收、编排串全程——三仓协同构成 super agent 实现。
 
+![Super Agent 三支柱架构](docs/img/super-agent-pillars.png)
+
 ## 快速开始
 
 前置：[opencode](https://opencode.ai) v2、`bash`、`git`。review-loop 评审矩阵选配 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md)——不装则终闸零共享评审照常，ocr 快筛与「ocr 干净」豁免不可用；`./install.sh review-loop` 探测到缺失件时 stderr 提示安装方法（不拦不代装）。syntax-check 另探测 `python3` 与 `bun`（可选）：缺失仅 stderr 一行提示（不拦不代装），对应层静默跳过——其余层不受影响。
