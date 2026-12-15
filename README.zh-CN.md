@@ -6,11 +6,11 @@
 
 三道开发质量闸＋一项写后自查的独立产品仓，面向 [opencode](https://opencode.ai) v2——**req-gate**（进门闸）＋**goal-gate**（目标资格审查门）＋**review-loop**（出门评审环）＋**recall-check**（写后代码召回自查）。提取自 [guangbin79/dotfiles](https://github.com/guangbin79/dotfiles)：插件以 symlink 部署、保持 builtin-only imports（仅 `node:*`），随仓附带配套命令、钩子、CLI 与测试。
 
-> **Super Agent 三支柱**：本仓为「质量监督门」支柱（req-gate 进门闸＋goal-gate 目标资格审查＋review-loop 出门评审环＋recall-check 写后自查）。另两根：[opencode-agora](https://github.com/guangbin79/opencode-agora)（调度 Router）· [silicon-memory](https://github.com/guangbin79/silicon-memory)（存算分离：记忆/状态层）。三仓协同构成 super agent 实现。
+> **Super Agent 三支柱**：本仓为「纪律」支柱（req-gate 进门闸＋goal-gate 目标资格审查＋review-loop 出门评审环＋recall-check/syntax-check 写后闸）。另两根：[opencode-agora](https://github.com/guangbin79/opencode-agora)（「编排」，调度 Router）· [silicon-memory](https://github.com/guangbin79/silicon-memory)（「记忆」，存算分离）。记忆指导决策、纪律产出验收、编排串全程——三仓协同构成 super agent 实现。
 
 ## 快速开始
 
-前置：[opencode](https://opencode.ai) v2、`bash`、`git`。review-loop 评审矩阵选配 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md)——不装则终闸零共享评审照常，ocr 快筛与「ocr 干净」豁免不可用；`./install.sh review-loop` 探测到缺失件时 stderr 提示安装方法（不拦不代装）。syntax-check 另探测 `python3`（可选）：缺失仅 stderr 一行提示，`.py` 语法检查静默跳过——`.sh` 检查（`bash -n`）不受影响。
+前置：[opencode](https://opencode.ai) v2、`bash`、`git`。review-loop 评审矩阵选配 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md)——不装则终闸零共享评审照常，ocr 快筛与「ocr 干净」豁免不可用；`./install.sh review-loop` 探测到缺失件时 stderr 提示安装方法（不拦不代装）。syntax-check 另探测 `python3` 与 `bun`（可选）：缺失仅 stderr 一行提示（不拦不代装），对应层静默跳过——其余层不受影响。
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git
@@ -34,7 +34,18 @@ cd coding-gates
 
 **recall-check——写后代码召回自查。** 写查同部件：经验捕获带代码指纹（写）、逻辑单元完成后以摘要+标识符查语义记忆防再踩（查）；判据真源 recall-check/module，opencode 绑定随 install.sh 部署。
 
-**syntax-check——写盘语法闸。** `execute.after` 插件：agent 写/改 `.sh`/`.py` 文件后自动跑 `bash -n`／`python3` `ast.parse` 内联脚本（10s 超时），失败摘要追加进工具输出当场喂回模型。通过即静默（零 context 噪音）；`python3` 缺失时 `.py` 检查静默跳过。只做语法层——lint（shellcheck/ruff）明确不做。
+**syntax-check——写盘语法闸。** `execute.after` 插件：agent 写/改受检文件后自动跑对应层语法裁决器（10s 超时），失败摘要追加进工具输出当场喂回模型。通过即静默（零 context 噪音）；裁决器缺失时对应层静默跳过——安装器仅 stderr 提示，绝不代装。
+
+| 层 | 扩展名 | 裁决器 | 依赖缺失 |
+|---|---|---|---|
+| shell | `.sh` | `bash -n`＋`shellcheck -x -S warning` | 该层静默跳过 |
+| python | `.py` | `python3` `ast.parse`（utf-8-sig）＋`ruff` | 该层静默跳过 |
+| JS（ESM/CJS） | `.mjs`/`.cjs` | `node --check` | 该层静默跳过 |
+| TypeScript | `.ts`/`.mts`/`.cts` | `bun build --no-bundle` | 该层静默跳过（无 tsc 臂） |
+| C | `.c` | `cc`→`gcc`→`clang`＋`-fsyntax-only` | 该层静默跳过 |
+| C++ | `.cpp`/`.cc`/`.cxx` | `c++`→`g++`→`clang++`＋`-fsyntax-only` | 该层静默跳过 |
+
+C/C++ 降噪：仅含 `error:` 的行参与裁定；裁定行全部命中缺文件指纹（`No such file or directory`／`file not found`／`no input files`）即静默跳过，任一其余 `error:` 行照常 FAIL——宽松指纹兼吞写后即删竞态。三条边界：`.h`/`.hpp` 不裁决（头文件无独立编译上下文）；host 编译器默认 `-std` 即上限——C++17+ 特性在老 g++ 机器可能假 FAIL，本闸刻意不钉 `-std`；`bun build --no-bundle` 不解析 import，缺模块零误报。`node --check` 刻意只管 JS（对合法 TypeScript 一律拒绝）。
 
 ## 部署落点
 
@@ -57,7 +68,7 @@ hooks 不部署：review-loop 插件自配 `core.hooksPath` 指向其工件根�
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 15 项：三目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
+沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 25 项：各目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1、python3/bun 依赖探测缺时仅提示（其中两项在工具本体缺席时条件跳过）。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
 
 ## 配置
 

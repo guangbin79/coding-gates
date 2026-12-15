@@ -4,7 +4,7 @@
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
-# syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖），缺失先按映射 try_install 自动安装
+# syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖，有映射缺失先 try_install 自动安装）与 bun（.ts 语法裁决器，无映射只提示不代装）
 # （GATES_AUTO_INSTALL=0 豁免：跳过一切安装尝试恢复纯提示，沙箱/验证门专用），复检仍缺 stderr 提示不拦截。
 set -euo pipefail
 
@@ -88,7 +88,8 @@ try_install() {
   esac
 }
 
-# deps_hint：探测 syntax-check 运行时依赖（python3 .py 语法执行器、shellcheck .sh lint、ruff .py lint），
+# deps_hint：探测 syntax-check 运行时依赖（python3 .py 语法执行器、shellcheck .sh lint、ruff .py lint、
+# bun .ts 语法裁决器——无 try_install 映射只提示不代装），
 # 缺失先 try_install（GATES_AUTO_INSTALL=0 豁免跳过一切安装尝试），复检仍缺/不可行者打原提示兜底；
 # 恒返回 0——不拦截部署（仅 syntax-check 分支调用）。
 deps_hint() {
@@ -96,6 +97,7 @@ deps_hint() {
   probe python3 || missing="python3"
   probe shellcheck || missing="${missing:+$missing }shellcheck"
   probe ruff || missing="${missing:+$missing }ruff"
+  probe bun || missing="${missing:+$missing }bun" # 无 try_install 映射：try_install 落 *) return 1，缺则只提示
   [ -n "$missing" ] || return 0
   if [ "${GATES_AUTO_INSTALL:-1}" != "0" ]; then
     # shellcheck disable=SC2086 # 缺失清单空格分词逐项安装
@@ -110,6 +112,7 @@ deps_hint() {
     [[ "$remain" == *python3* ]] && echo "  apt install python3      # .py 语法检查执行器"
     [[ "$remain" == *shellcheck* ]] && echo "  apt install shellcheck   # .sh lint 层"
     [[ "$remain" == *ruff* ]] && echo "  pip install ruff         # .py lint 层"
+    [[ "$remain" == *bun* ]] && echo "  curl -fsSL https://bun.sh/install | bash  # .ts 语法层裁决器"
     true
   } >&2 || true
   return 0

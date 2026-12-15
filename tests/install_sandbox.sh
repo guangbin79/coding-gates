@@ -131,7 +131,7 @@ else
   fail "review-loop 补齐 OpenCodeReview 后静默 (rc=$rc)"
 fi
 
-# ---- 7. syntax-check 同款三查（部署 1 symlink）＋ python3 探测（Req: F001）----
+# ---- 7. syntax-check 同款三查（部署 1 symlink）＋ python3/bun 探测（Req: F001）----
 if HOME="$SBX5" bash "$REPO/install.sh" syntax-check >/dev/null 2>&1; then
   pass
 else
@@ -165,6 +165,14 @@ if command -v python3 >/dev/null 2>&1; then
   else
     fail "syntax-check 补齐 python3 后静默 (rc=$rc)"
   fi
+fi
+# bun 探测：缺 → stderr 提示含 bun、退出 0（恒不拦截、无映射不代装）；stubbin 补 bun → bun 字样消失
+out="$(PATH="$SBX5/stubbin" HOME="$SBX5" bash "$REPO/install.sh" syntax-check 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'bun'; then pass; else fail "syntax-check 缺失 bun 提示不拦 (rc=$rc)"; fi
+if command -v bun >/dev/null 2>&1; then
+  ln -s "$(command -v bun)" "$SBX5/stubbin/bun"
+  out="$(PATH="$SBX5/stubbin" HOME="$SBX5" bash "$REPO/install.sh" syntax-check 2>&1)"; rc=$?
+  if [ "$rc" -eq 0 ] && ! printf '%s\n' "$out" | grep -q 'bun'; then pass; else fail "syntax-check 补齐 bun 后静默 (rc=$rc)"; fi
 fi
 # 异源守卫：预置异源目标 → 退出 1 且输出含拒绝覆盖（§1/4/5 同款第三查；置于 stubbin 双向之后不破坏 rc=0 期望）
 rm -f "$SBX5/.config/opencode/plugins/syntax-check.ts"

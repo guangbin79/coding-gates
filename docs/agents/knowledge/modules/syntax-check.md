@@ -1,0 +1,13 @@
+# syntax-check 裁决器选型纪律
+
+## 教训
+- node --check 禁入 TS 层：node v24 对合法 .ts 恒 rc=1（好文件也灭），只能裁 .mjs/.cjs（2026-12-15 ag-24c8ee 实测三姿势全灭）。
+- tsc 臂不可出：tsc 无纯语法模式，noResolve 下仍查 import resolve——缺 bun 机器必假 FAIL（评审 P1 BLOCKER 证伪，2026-12-15）。TS 层裁决器只钉 bun build --no-bundle：不解析依赖（缺模块 import rc=0）零误报，enum/类型注解/.mts/.cts 全收。
+- C/C++ 降噪口径钉死：仅含 "error:" 的行参与裁定（"In file included from" 伴生行不参与）；裁定行全命中缺 include 指纹（gcc "No such file or directory" ∪ clang "file not found"，宽松指纹兼吞写后即删竞态）→静默，任一非指纹→FAIL；无裁定行 rc≠0 按原样 FAIL、空输出静默同 fail-open。
+- 夹具顺序敏感：语法错置于缺 include 之前两类齐报（FAIL），反序被 fatal 截断只剩指纹（预期静默）——selftest 夹具顺序钉死勿动。
+- 好夹具须 host 默认 std 兼容（g++-9 默认 gnu++14：std::optional 好文件 rc=1）；-std 顶格不做——老 gcc "unrecognized -std" 反噬，README 记边界。
+- probe 链形态：firstRun 对 null（缺/不可执行/超时）试下一个，全 null 该层静默；扩展名筛 `$` 锚定防吞（\.c$ 不吃 .cc/.cxx）。
+- selftest 好夹具须改前本机实测钉死（停手条件：任一好夹具误 FAIL 即停）；probe 全缺场景用 stubbin symlink PATH 去 node/bun/cc 族、bun driver 钉绝对路径（driver 自身要靠 bun 跑）。
+
+## 验收口径
+- `bash tests/syntax-check-selftest.sh` 全绿＋`bash tests/install_sandbox.sh` 25 项绿为 syntax-check/install.sh 变更最小门；好夹具静默是硬断言（假 FAIL 即停手上报）。

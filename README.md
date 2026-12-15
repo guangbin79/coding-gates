@@ -6,11 +6,11 @@
 
 Three development quality gates for [opencode](https://opencode.ai) v2 as a standalone product repo — **req-gate** (the entry gate), **goal-gate** (the goal qualification gate) and **review-loop** (the exit loop) — plus **recall-check**, the post-write code-recall self-check. Extracted from [guangbin79/dotfiles](https://github.com/guangbin79/dotfiles): symlink-deployed plugins with builtin-only imports (`node:*` only), plus their companion commands, hooks, CLI and tests.
 
-> **Super Agent pillars**: this repo is the quality supervision gate pillar (req-gate entry gate + goal-gate goal qualification + review-loop exit loop + recall-check post-write self-check). The other two: [opencode-agora](https://github.com/guangbin79/opencode-agora) (dispatch Router) · [silicon-memory](https://github.com/guangbin79/silicon-memory) (memory/state separation). Together they form the super agent implementation.
+> **Super Agent pillars**: this repo is the **discipline** pillar (req-gate entry gate + goal-gate goal qualification + review-loop exit loop + recall-check/syntax-check post-write gates). The other two: [opencode-agora](https://github.com/guangbin79/opencode-agora) (**orchestration**, the dispatch Router) · [silicon-memory](https://github.com/guangbin79/silicon-memory) (**memory**, memory/state separation). Memory feeds decisions, discipline produces acceptance, orchestration strings the loop — together they form the super agent implementation.
 
 ## Quick Start
 
-Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. The review-loop review matrix optionally pairs with [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md): without it the final gate still runs its zero-shared review as usual, but the ocr quick screen and the "ocr clean" exemption are unavailable — `./install.sh review-loop` detects the missing pieces and prints an install hint to stderr (never blocks, never installs). syntax-check additionally probes `python3` (optional): when missing it prints a one-line stderr hint and `.py` syntax checks are silently skipped — `.sh` checks (`bash -n`) are unaffected.
+Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. The review-loop review matrix optionally pairs with [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md): without it the final gate still runs its zero-shared review as usual, but the ocr quick screen and the "ocr clean" exemption are unavailable — `./install.sh review-loop` detects the missing pieces and prints an install hint to stderr (never blocks, never installs). syntax-check additionally probes `python3` and `bun` (optional): when missing they print a one-line stderr hint (never blocks, never installs) and the corresponding layers are silently skipped — the other layers are unaffected.
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git
@@ -34,7 +34,18 @@ No args or a bad arg prints usage and exits non-zero. Guard discipline: a target
 
 **recall-check — post-write code-recall self-check.** One component, two sides: experience captures carry a code fingerprint (write), and after each logical unit the agent queries semantic memory by summary + identifiers to avoid re-stepping known pits (check); criteria source in `recall-check/module`, the opencode binding deploys via install.sh.
 
-**syntax-check — post-write syntax gate.** An `execute.after` plugin: after the agent writes or edits a `.sh`/`.py` file it runs `bash -n` / a `python3` `ast.parse` inline script (10 s timeout) and appends a short failure summary to the tool output so the model fixes it in place. Passes stay silent (zero context noise); a missing `python3` silently skips `.py` checks. Syntax layer only — lint (shellcheck/ruff) is deliberately out of scope.
+**syntax-check — post-write syntax gate.** An `execute.after` plugin: after the agent writes or edits a checked file it runs that layer's syntax adjudicator (10 s timeout) and appends a short failure summary to the tool output so the model fixes it in place. Passes stay silent (zero context noise); a missing adjudicator silently skips its layer — the installer prints a hint but never installs.
+
+| Layer | Extensions | Adjudicator | Missing tool |
+|---|---|---|---|
+| shell | `.sh` | `bash -n` + `shellcheck -x -S warning` | layer silently skipped |
+| python | `.py` | `python3` `ast.parse` (utf-8-sig) + `ruff` | layer silently skipped |
+| JS (ESM/CJS) | `.mjs`/`.cjs` | `node --check` | layer silently skipped |
+| TypeScript | `.ts`/`.mts`/`.cts` | `bun build --no-bundle` | layer silently skipped (no tsc arm) |
+| C | `.c` | `cc`→`gcc`→`clang` with `-fsyntax-only` | layer silently skipped |
+| C++ | `.cpp`/`.cc`/`.cxx` | `c++`→`g++`→`clang++` with `-fsyntax-only` | layer silently skipped |
+
+C/C++ noise gate: only lines containing `error:` adjudicate; when every adjudicating line matches the missing-file fingerprints (`No such file or directory` / `file not found` / `no input files`) the file is silently skipped — a real syntax error still FAILs, and the loose fingerprints also swallow the write-then-delete race. Three boundaries: `.h`/`.hpp` are never adjudicated (headers have no independent compile context); the host compiler's default `-std` is the ceiling — C++17+ features can false-FAIL on an old g++, and the gate deliberately pins no `-std`; `bun build --no-bundle` does not resolve imports, so missing modules never false-FAIL. `node --check` is JS-only by design (it rejects valid TypeScript).
 
 ## Deployment Targets
 
@@ -57,7 +68,7 @@ Hooks are not deployed: the review-loop plugin self-configures `core.hooksPath` 
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 15 checks: all three gates deploy with symlinks resolving into the repo, re-runs are idempotent, and pre-set foreign targets are refused with exit 1. Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
+The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 25 checks: all targets deploy with symlinks resolving into the repo, re-runs are idempotent, pre-set foreign targets are refused with exit 1, and the python3/bun dependency probes print hints only when missing (two checks conditionally skip when the tool itself is absent). Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
 
 ## Configuration
 
