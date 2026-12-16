@@ -85,7 +85,7 @@ function dedupReport(file, arm, label, out, re) {
 // 不在位落回 probe 链——10s 预算共享不变；全无条目＝现状裸跑，cFail 口径不动
 const ccdbCache = new Map() // ccdb 路径 → {mtime, ents:[{real, cc, args}]}
 const CC_KEEP = /^-(I|isystem|include|D|std=)/
-const CC_LEAD = /^(?:cc|gcc|clang|c\+\+|g\+\+|clang\+\+)$/ // argv[0] 白名单：repo 内容不得静默决定 hook 内被执行的程序（评审环 R1-C1；ccache 等 wrapper 条目弃用落裸跑 flags 兜底）
+const CC_LEAD = /^(?:[a-z0-9_.+-]+-)?(?:cc|gcc|clang|c\+\+|g\+\+|clang\+\+)(?:-[0-9]+)?$/ // argv[0] 全 token 白名单（禁一切路径形态——repo 内容不得静默决定 hook 内被执程序，R1-C1/R2-B-W1；wrapper 与绝对路径条目弃用落裸跑 flags 兜底；三元组前缀＋-12 版本尾放行版本化/交叉工具链，R2-A/B-S1 防交叉仓静默降级）
 
 function ccArgs(toks, self) {
   const stem = self.replace(/.*\//, "")
@@ -116,7 +116,7 @@ function loadCcdb(path) {
         const raw = resolve(String(e.directory || base), e.file)
         let real
         try { real = realpathSync(raw) } catch { real = raw }
-        const lead = toks[0] && CC_LEAD.test(toks[0].replace(/.*\//, "")) ? toks[0] : ""
+        const lead = toks[0] && !toks[0].includes("/") && CC_LEAD.test(toks[0]) ? toks[0] : ""
         return { real, cc: lead, args: ccArgs(toks, raw) }
       })
       .filter((e) => e.cc && e.args.length)

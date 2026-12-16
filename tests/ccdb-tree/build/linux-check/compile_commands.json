@@ -1,5 +1,6 @@
 [
   {"directory": "__CCDBROOT__", "arguments": ["c++", "-I", "__CCDBROOT__/lib", "-c", "__CCDBROOT__/lib/other.cpp"], "file": "__CCDBROOT__/lib/other.cpp"},
   {"directory": "__CCDBROOT__", "command": "c++ -DCC_PROJ=1 -I \"__CCDBROOT__/inc\" -c src/proj.cpp -o proj.o", "file": "__CCDBROOT__/src/proj.cpp"},
-  {"directory": "__CCDBROOT__", "arguments": ["c++", "-D", "CC_TWOPART", "-I", "__CCDBROOT__/inc", "-c", "__CCDBROOT__/src/twod.cpp"], "file": "__CCDBROOT__/src/twod.cpp"}
+  {"directory": "__CCDBROOT__", "arguments": ["c++", "-D", "CC_TWOPART", "-I", "__CCDBROOT__/inc", "-c", "__CCDBROOT__/src/twod.cpp"], "file": "__CCDBROOT__/src/twod.cpp"},
+  {"directory": "__CCDBROOT__", "command": "ccache c++ -I \"__CCDBROOT__/inc\" -c lib/wrap.cpp -o wrap.o", "file": "__CCDBROOT__/lib/wrap.cpp"}
 ]

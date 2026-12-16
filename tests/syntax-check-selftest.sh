@@ -148,6 +148,9 @@ if (scenario === "resolve") {
   if ((r2.out + r2.text).includes("macro names")) die("两段式 -D 值被剥：gcc 吞后随 flag 当宏名（假 FAIL 领头）")
   if (!(r2.out + r2.text).includes("expected")) die("两段式 -D 条目 flags 未生效：未报真语法错")
   if (!clean(await call(R + "bad2.c"))) die("邻居借 flags 连带 c++ 领队把 C 当 C++ 编（假 FAIL，R1-B2）")
+  // R2-C-F2：非白名单 argv[0]（ccache wrapper）条目须整体弃用——wrap.cpp 判别锚在 lib/（邻居 other.cpp 仅 -I lib 救不了 cc_only.h）：
+  // 条目被弃→借 lib flags 找不到 header 落指纹静默；若白名单误放行/误保留（ENOENT→probe 链接自身 -I inc flags）→真语法错 FAIL 即红
+  if (!clean(await call(process.env.SC_CCDB + "/lib/wrap.cpp"))) die("非白名单 argv[0] 条目未弃用落裸跑（回退臂应静默，R2-C-F2）")
 } else if (scenario === "ccdbEmpty") {
   // ⑧ 全无条目库：必须回退现状裸跑照报（.c 真语法错）
   if (!has(await call(process.env.SC_CCEMPTY + "/src/bad2.c"), "FAIL")) die("全无条目库未回退裸跑（.c 语法错应报）")
