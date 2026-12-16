@@ -7,6 +7,10 @@
 - 夹具顺序敏感：语法错置于缺 include 之前两类齐报（FAIL），反序被 fatal 截断只剩指纹（预期静默）——selftest 夹具顺序钉死勿动。
 - 好夹具须 host 默认 std 兼容（g++-9 默认 gnu++14：std::optional 好文件 rc=1）；-std 顶格不做——老 gcc "unrecognized -std" 反噬，README 记边界。
 - probe 链形态：firstRun 对 null（缺/不可执行/超时）试下一个，全 null 该层静默；扩展名筛 `$` 锚定防吞（\.c$ 不吃 .cc/.cxx）。
+- ccdb 臂（ag-131f66）：被检目录向上逐级找 compile_commands.json（各级兼看相邻 build/linux-check 类子目录）；条目按 realpath 归一化一次比对（禁递归展开 symlink 链），json 按 mtime 缓存；flags 仅留 -I/-isystem/-include/-D/-std（-o 连值、-c、被检文件剥掉）；本文件无条目借同目录邻居 flags（异目录条目禁借）；全无条目回退现状裸跑，cFail 口径一字不动；条目编译器领队＋probe 链兜底同走 firstRun（10s 预算共享不变）。
+- 反射去重（ag-131f66 B）：ruff/shellcheck/bash 三臂同款——同文件＋同违规指纹第二次起零后缀（进程内存 Map，file+arm 分键）；每次全量置换指纹集＋工具干净退出即删除键＝指纹消失复位（修复后复写同违规会再报）；无违规形态行（工具错）退整输出单指纹照报不吞（二钉语义）。指纹行：shellcheck 取 SC/EXE 码行（caret 格式与 gcc 方括号格式，URL 行 wiki/SCxxxx 不命中）；ruff 取代码行/`-->` 定位行（full 与 concise 两种格式同命中，默认 full 格式 0.17 实测）；bash -n 取全输出。EXE001/002/004 首报附 chmod hint（非编辑可解）、ruff `[*]` 附 --fix hint，只提示不自动执行。
+- shellcheck 0.9.0 对无 exec 位 .sh 恒 rc=0 不发 EXE001（2026-12-16 实测，-S style 也不发）——EXE hint 语义用假 binary 钉（FAKEBIN SC_FAKE_EXE 先例 ③b）。
+- ccdb 夹具隔离：compile_commands 夹具独立子树（tests/ccdb-tree/，模板路径 __CCDBROOT__ 由 selftest sed 落地为运行时绝对路径），禁与 flat 夹具同目录——被检文件向上查找会串染 flat 场景的「无 ccdb」前提；夹具 header 仅经条目 -I 可解析且 include 先于真语法错（裸跑 fatal 在缺 header 被降噪静默，反序则断言失效）。
 - selftest 好夹具须改前本机实测钉死（停手条件：任一好夹具误 FAIL 即停）；probe 全缺场景用 stubbin symlink PATH 去 node/bun/cc 族、bun driver 钉绝对路径（driver 自身要靠 bun 跑）。
 
 ## 验收口径

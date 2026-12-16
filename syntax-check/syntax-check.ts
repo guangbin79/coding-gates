@@ -4,12 +4,16 @@
 // 存量 .py 已全绿，新欠账即期 nudge 属预期）
 // 七语言层（2026-12-15）：.mjs/.cjs＝node --check（无条件，对 .ts 恒 rc=1 禁入 TS 层）；.ts·mts·cts＝bun build --no-bundle（缺 bun 该层静默；无 tsc 臂——tsc 无
 // 纯语法模式、缺 bun 机器必假 FAIL；不解析依赖缺模块零误报）；.c＝probe cc→gcc→clang；.cpp/.cc/.cxx＝probe c++→g++→clang++，同 -fsyntax-only；C/C++ 缺 include 降噪见 cFail；.h/.hpp 不裁决（无独立编译上下文）
+// C/C++ 臂接编译数据库（ag-131f66 A）：检查前就近找 compile_commands.json（向上逐级＋各级相邻 build/linux-check 类子目录），条目匹配 realpath 归一化一次
+// 比对；json 按 mtime 缓存；本文件无条目借同目录邻居 flags；全无条目回退现状裸 probe 链（cFail 口径一字不动）
+// 反射去重（ag-131f66 B）：ruff/shellcheck/bash 三臂同款——同文件＋同违规指纹第二次起不重复报（进程内存态，指纹消失复位）；EXE001/002/004 首报附
+// chmod hint（非编辑可解）、ruff [*] fixable 附 --fix hint；只提示不自动修复
 // 通过时完全静默（零 context 开销）
 // 2.5.1 实测（2026-12-10 ses_da20a0df1ffeBWHuSyNGYo6dw3）：write 的 args 在 input.path（无 filePath）；
 // 结果文本在 result.output(string) 与 result.content([text]) 双字段——两处都追加，缺一则模型不可见
 import { execFile } from "node:child_process"
-import { existsSync } from "node:fs"
-import { resolve } from "node:path"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
 
 const PY_SYNTAX_CHECK = `
 import ast, sys
@@ -57,18 +61,108 @@ function cFail(out) {
   return brief(errs.length ? errs.join("\n") : out)
 }
 
+// —— B. 反射去重：同文件＋同违规指纹第二次起不重复报（ag-131f66）——进程内存态，按 file+arm 分键；每次全量置换指纹集＝
+// 指纹消失自动复位（修复后复写同违规会再报）；工具干净退出也复位。指纹取违规形态行（shellcheck SC/EXE 行、ruff 代码/定位行、
+// bash -n 全输出）；无违规形态行（工具错 rc≠0）退整输出单指纹照报不吞
+const seenViol = new Map() // `${file}\u0000${arm}` → 当前活跃指纹行集
+const violKey = (f, a) => `${f}\u0000${a}`
+
+function dedupReport(file, arm, label, out, re) {
+  const lines = out.split("\n").filter((l) => re.test(l))
+  const ls = lines.length ? lines : [out.trim()] // 工具错（无违规形态行）：整输出单指纹，二钉非零即报语义不吞
+  const key = violKey(file, arm)
+  const fresh = ls.filter((l) => !seenViol.get(key)?.has(l))
+  seenViol.set(key, new Set(ls))
+  if (!fresh.length) return null
+  let msg = brief(fresh.join("\n"))
+  if (fresh.some((l) => /EXE00[124]\b/.test(l))) msg += ` | fix hint: chmod +x ${file}（非编辑可解）`
+  if (fresh.some((l) => l.includes("[*]"))) msg += ` | fix hint: ruff check --fix ${file}` // ruff full/concise 格式 fixable 标记均为 [*]
+  return `${label} FAIL: ${msg}`
+}
+
+// —— A. C/C++ 编译数据库臂（ag-131f66）——ccdb 缓存按 mtime（进程内存态）；条目路径 realpath 归一化一次比对（禁递归展开
+// symlink 链）；flags 仅留解析相关（-I/-isystem/-include/-D/-std），剥 -o 连值/-c/被检文件；运行走 firstRun，条目编译器领队、
+// 不在位落回 probe 链——10s 预算共享不变；全无条目＝现状裸跑，cFail 口径不动
+const ccdbCache = new Map() // ccdb 路径 → {mtime, ents:[{real, cc, args}]}
+const CC_KEEP = /^-(I|isystem|include|D|std=)/
+
+function ccArgs(toks, self) {
+  const stem = self.replace(/.*\//, "")
+  const out = []
+  for (let i = 1; i < toks.length; i++) {
+    const t = toks[i]
+    if (t === "-o") { i++; continue }
+    if (t === "-c" || t === self || t.endsWith("/" + stem)) continue
+    if (!CC_KEEP.test(t)) continue
+    out.push(t)
+    if ((t === "-I" || t === "-isystem" || t === "-include") && toks[i + 1] && !toks[i + 1].startsWith("-")) out.push(toks[++i]) // 两段式 -I dir
+  }
+  return out
+}
+
+function loadCcdb(path) {
+  let m = 0
+  try { m = statSync(path).mtimeMs } catch { return { ents: [] } }
+  const hit = ccdbCache.get(path)
+  if (hit && hit.mtime === m) return hit
+  let ents = []
+  try {
+    const base = dirname(path)
+    ents = JSON.parse(readFileSync(path, "utf8"))
+      .filter((e) => e && typeof e.file === "string" && (typeof e.command === "string" || Array.isArray(e.arguments)))
+      .map((e) => {
+        const toks = Array.isArray(e.arguments) ? e.arguments.map(String) : (String(e.command).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((t) => t.replace(/^["']|["']$/g, ""))
+        const raw = resolve(String(e.directory || base), e.file)
+        let real
+        try { real = realpathSync(raw) } catch { real = raw }
+        return { real, cc: toks[0] || "", args: ccArgs(toks, raw) }
+      })
+      .filter((e) => e.cc && e.args.length)
+  } catch {} // 坏 json＝空库，同全无条目回退裸跑
+  const rec = { mtime: m, ents }
+  ccdbCache.set(path, rec)
+  return rec
+}
+
+function findCcdb(dir) { // 被检目录向上逐级；各级兼看相邻 build/linux-check 类子目录
+  for (let d = dir; ; d = dirname(d)) {
+    for (const p of [join(d, "compile_commands.json"), join(d, "build", "linux-check", "compile_commands.json")]) if (existsSync(p)) return p
+    if (dirname(d) === d) return null
+  }
+}
+
+async function cCheck(file, cmds) {
+  let lead = cmds
+  let args = ["-fsyntax-only", file]
+  const ccdb = findCcdb(dirname(file))
+  if (ccdb) {
+    let real
+    try { real = realpathSync(file) } catch { real = resolve(file) }
+    const { ents } = loadCcdb(ccdb)
+    const ent = ents.find((e) => e.real === real) || ents.find((e) => dirname(e.real) === dirname(real)) // 本文件条目优先；无则借同目录邻居 flags（异目录条目不借）
+    if (ent) {
+      lead = [ent.cc, ...cmds]
+      args = [...ent.args, "-fsyntax-only", file]
+    }
+  }
+  const r = await firstRun(lead, args)
+  const v = r && !r.ok ? cFail(r.out) : null
+  return v ? `${r.cmd} -fsyntax-only FAIL: ${v}` : null
+}
+
 async function check(file) {
   if (!existsSync(file)) return null // 写后即删竞态：无对象可查即静默（py wrapper FileNotFoundError→0 同语义，防 lint 层假 FAIL）
   const parts = []
   if (/\.sh$/i.test(file)) {
     const [r, sc] = await Promise.all([run("bash", ["-n", file]), run("shellcheck", ["-x", "-S", "warning", file])]) // 单元素 "-S warning" 实测 exit 4（severity 解析失败），须拆两 argv
-    if (r && !r.ok) parts.push(`bash -n FAIL: ${brief(r.out)}`)
-    if (sc && !sc.ok) parts.push(`shellcheck FAIL: ${brief(sc.out)}`) // 二钉（2026-12-14）：-S warning 下非零即 FAIL（0=干净静默，1=warning+/语法错，≥2=工具错）
+    // 去重臂（ag-131f66 B）：同指纹第二次起零后缀；干净退出即复位（指纹消失语义）；指纹行取 SC/EXE 码行（0.9 caret 格式 "SC2034 (warning)" ∪ gcc 格式 "[SC2034]"，URL 行 wiki/SC2034 不命中）
+    if (r && !r.ok) { const v = dedupReport(file, "bash", "bash -n", r.out, /\S/); if (v) parts.push(v) } else if (r) seenViol.delete(violKey(file, "bash"))
+    if (sc && !sc.ok) { const v = dedupReport(file, "shellcheck", "shellcheck", sc.out, /\[(?:SC|EXE)\d+\]|(?:SC|EXE)\d+ \(/); if (v) parts.push(v) } else if (sc) seenViol.delete(violKey(file, "shellcheck"))
   }
   if (/\.py$/i.test(file)) {
     const [r, rf] = await Promise.all([run("python3", ["-c", PY_SYNTAX_CHECK, file]), run("ruff", ["check", file])])
     if (r && !r.ok) parts.push(`python syntax FAIL: ${brief(r.out)}`)
-    if (rf && !rf.ok) parts.push(`ruff FAIL: ${brief(rf.out)}`) // 非零即报
+    if (rf && !rf.ok) { const v = dedupReport(file, "ruff", "ruff", rf.out, /(?:^|\s)[A-Z]\d{3,4}(?:\s|\[|$)|^ *--> /); if (v) parts.push(v) } else if (rf) seenViol.delete(violKey(file, "ruff")) // ruff full 格式：代码行/定位行；concise 一行格式同命中
   }
   if (/\.(mjs|cjs)$/i.test(file)) {
     const r = await run("node", ["--check", file])
@@ -79,15 +173,13 @@ async function check(file) {
     const r = await run("bun", ["build", "--no-bundle", file])
     if (r && !r.ok) parts.push(`bun build FAIL: ${brief(r.out)}`)
   }
-  if (/\.c$/i.test(file)) { // $ 锚定不吞 .cc/.cxx/.cpp（评审 D7）
-    const r = await firstRun(["cc", "gcc", "clang"], ["-fsyntax-only", file])
-    const v = r && !r.ok ? cFail(r.out) : null
-    if (v) parts.push(`${r.cmd} -fsyntax-only FAIL: ${v}`)
+  if (/\.c$/i.test(file)) { // $ 锚定不吞 .cc/.cxx/.cpp（评审 D7）；ccdb 臂见 cCheck
+    const v = await cCheck(file, ["cc", "gcc", "clang"])
+    if (v) parts.push(v)
   }
   if (/\.(cpp|cc|cxx)$/i.test(file)) {
-    const r = await firstRun(["c++", "g++", "clang++"], ["-fsyntax-only", file])
-    const v = r && !r.ok ? cFail(r.out) : null
-    if (v) parts.push(`${r.cmd} -fsyntax-only FAIL: ${v}`)
+    const v = await cCheck(file, ["c++", "g++", "clang++"])
+    if (v) parts.push(v)
   }
   return parts.length ? parts.join("; ") : null
 }

@@ -1,0 +1,4 @@
+[
+  {"directory": "__CCDBROOT__", "arguments": ["c++", "-I", "__CCDBROOT__/lib", "-c", "__CCDBROOT__/lib/other.cpp"], "file": "__CCDBROOT__/lib/other.cpp"},
+  {"directory": "__CCDBROOT__", "command": "c++ -DCC_PROJ=1 -I \"__CCDBROOT__/inc\" -c src/proj.cpp -o proj.o", "file": "__CCDBROOT__/src/proj.cpp"}
+]

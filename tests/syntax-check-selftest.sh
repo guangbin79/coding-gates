@@ -10,6 +10,10 @@
 #      ④SYNTAX_CHECK_OFF=1 → 零 hook；正向断言一律要求 output 与 content 双字段同时带摘要（2.5.1 实测缺一则模型不可见）
 #      ⑤七语言层：.mjs/.cjs(node --check)、.ts·mts·cts(bun build --no-bundle)、.c(cc→gcc→clang)、.cpp·cc·cxx(c++→g++→clang++) -fsyntax-only——好夹具（含 bun 缺模块 import、
 #        C 缺 include 指纹降噪、嵌套伴生）全静默、坏夹具各层 FAIL；⑥probe 全缺（stubbin 去 node/bun/cc 族，bun driver 钉绝对路径）：对应层静默、.sh/.py 照常、闸不崩
+#      ⑦ccdb 臂（ag-131f66 A）：条目真语法错 FAIL 且无缺 include 指纹＋条目 flags 生效（bash 侧采裸跑输出对照 fatal 领头＝base 静默必红证据）＋无条目
+#        借同目录邻居 flags（异目录条目夹具防错借）；⑧全无条目库回退裸跑照报；⑨shellcheck 去重（同指纹第二次零后缀／修复静默／复写复位再报）
+#        ＋bash 臂同款；⑩EXE001 首报附 chmod hint＋同指纹去重（本机 shellcheck 0.9 不发 EXE 码，假 binary 钉语义同 ③b 先例）；⑪ruff 首报含
+#        --fix hint＋同指纹去重。ccdb 夹具独立子树 tests/ccdb-tree/（模板 __CCDBROOT__ 运行时 sed 落地），禁与 flat 夹具同目录防向上查找串染
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/syntax-check/syntax-check.ts"
@@ -47,8 +51,17 @@ printf 'int main() { int x = 1; return x; }\n' > "$B/good.cpp"  # C++14 兼容�
 printf 'int main() { return 0 }\n' > "$B/bad.cpp"
 printf 'if then fi\n'           > "$A/good.sh"    # cwd 侧坏语法 .sh：回落 cwd 即触发 bash -n FAIL，用来抓住「假 FAIL」与解析错向
 printf 'def f(:\n'              > "$A/bad.py"     # fail-open 场景：回落 cwd 命中它才报且路径可辨
+# ⑦⑧ ccdb 夹具（ag-131f66）：独立子树防向上查找串染 flat 场景的「无 ccdb」前提；模板路径 __CCDBROOT__ 运行时落地（夹具路径必须绝对）
+CCDB="$SCRATCH/ccdb-tree"
+cp -r "$ROOT/tests/ccdb-tree" "$CCDB"
+find "$CCDB" -type f -exec sed -i "s|__CCDBROOT__|$CCDB|g" {} +
+CCEMPTY="$SCRATCH/ccdb-empty"; mkdir -p "$CCEMPTY/src" "$CCEMPTY/build/linux-check"   # ⑧ 全无条目库：回退裸跑臂（build/linux-check 形态兼验）
+printf '[]' > "$CCEMPTY/build/linux-check/compile_commands.json"
+printf 'int main(void) { return 0 }\n' > "$CCEMPTY/src/bad2.c"
+printf '#!/bin/sh\necho ok\n' > "$B/exe001.sh"   # ⑩ 无 exec 位夹具（真 shellcheck 0.9 不发 EXE 码，hint 语义由假 binary 钉）
 
 cat > "$SCRATCH/driver.ts" <<'EOF'
+import fs from "node:fs"
 const [scenario] = process.argv.slice(2)
 if (scenario === "failopen") process.env.SC_SESSION_EXPLODE = "1" // driver 侧自设，免除 bash env 前缀传递歧义
 let cb: any = null
@@ -117,6 +130,43 @@ if (scenario === "resolve") {
   // 假件钉写后即删竞态静默（终闸 B 册 F1/F2）：cc 两行缺文件形态（指纹含 no input files 第二行）、node MODULE_NOT_FOUND
   if (!clean(await call("bad.c"))) die("gcc 两行缺文件形态应落指纹静默（假 FAIL）")
   if (!clean(await call("bad.mjs"))) die("node MODULE_NOT_FOUND 应落静默（假 FAIL）")
+} else if (scenario === "ccdb") {
+  // ⑦（ag-131f66 断言1/2/3）：条目真语法错 FAIL 无指纹＋flags 生效＋无条目借同目录邻居 flags
+  const R = process.env.SC_CCDB + "/src/"
+  const r1 = await call(R + "proj.cpp")
+  if (!has(r1, "FAIL")) die("ccdb 条目臂真语法错未报 FAIL（断言1）")
+  if ((r1.out + r1.text).includes("No such file or directory")) die("摘要含缺 include 指纹行（断言1）")
+  if (!(r1.out + r1.text).includes("expected")) die("条目 flags 未生效：缺 include 仍 fatal 领头（断言2，裸跑对照见 ⑦b）")
+  const r3 = await call(R + "badnew.cpp")
+  if (!has(r3, "FAIL")) die("无条目未借同目录邻居 flags（base 裸跑静默必红，断言3）")
+  if ((r3.out + r3.text).includes("No such file or directory")) die("邻居臂摘要含缺 include 指纹行（借到异目录 -I 即现形）")
+} else if (scenario === "ccdbEmpty") {
+  // ⑧ 全无条目库：必须回退现状裸跑照报（.c 真语法错）
+  if (!has(await call(process.env.SC_CCEMPTY + "/src/bad2.c"), "FAIL")) die("全无条目库未回退裸跑（.c 语法错应报）")
+} else if (scenario === "exeHint") {
+  // ⑩ EXE001 hint 语义（假 binary 钉，本机 shellcheck 0.9 不发 EXE 码）＋EXE 臂同款去重
+  const r = await call("exe001.sh")
+  if (!has(r, "shellcheck FAIL")) die("EXE001 未报 FAIL")
+  if (!(r.out + r.text).includes("chmod +x")) die("EXE001 首报未附 chmod hint（断言5）")
+  if (!clean(await call("exe001.sh"))) die("EXE001 同指纹第二次未去重（断言5）")
+} else if (scenario === "dedupSh") {
+  // ⑨ shellcheck 臂去重全语义：首报／第二次零后缀／修复静默／复写复位再报；bash -n 臂同款去重（断言5）
+  const p = process.env.SC_ROOT_B + "/warn.sh"
+  if (!has(await call(p), "shellcheck FAIL")) die("shellcheck 首报缺失")
+  if (!clean(await call(p))) die("shellcheck 同指纹第二次未去重")
+  fs.writeFileSync(p, '#!/bin/sh\nfoo=1\necho "$foo"\n') // 修复：指纹消失
+  if (!clean(await call(p))) die("修复后应静默（指纹消失）")
+  fs.writeFileSync(p, '#!/bin/sh\nfoo=1\n') // 复写同违规 → 复位后须再报
+  if (!has(await call(p), "shellcheck FAIL")) die("修复后复写同违规未恢复报警（复位失效，断言5）")
+  fs.writeFileSync(p, 'if then fi\n') // bash -n 臂新指纹
+  if (!has(await call(p), "bash -n FAIL")) die("bash 臂新指纹未报")
+  if (!clean(await call(p))) die("bash 臂同指纹第二次未去重")
+} else if (scenario === "dedupRuff") {
+  // ⑪ ruff 臂：首报含 --fix hint（F401 [*] fixable）＋同指纹第二次去重（断言5/6）
+  const r1 = await call("viol.py")
+  if (!has(r1, "ruff FAIL")) die("ruff 首报缺失")
+  if (!(r1.out + r1.text).includes("ruff check --fix")) die("ruff fixable 违规未附 --fix hint（断言6）")
+  if (!clean(await call("viol.py"))) die("ruff 同指纹第二次未去重（断言5）")
 }
 console.log("scenario-ok:" + scenario)
 EOF
@@ -142,8 +192,9 @@ if out="$(run_drv shsyntax)";    then ok "③a bash -n 语法错报 FAIL"; else 
 if out="$(run_drv pybom)";       then ok "③a2 UTF-8 BOM .py 不假 FAIL（utf-8-sig）"; else bad "③a2: $out"; fi
 
 # ③ 非零即 FAIL 语义用假 shellcheck 钉死（不依赖真工具版本行为）；真工具在场再加测 -S warning 分级
+# ⑩ EXE001 emission（SC_FAKE_EXE=1）同法钉 hint 语义——本机 shellcheck 0.9 对无 exec 位夹具恒 rc=0 不发 EXE 码（2026-12-16 实测）
 FAKEBIN="$SCRATCH/fakebin"; mkdir -p "$FAKEBIN"
-printf '#!/usr/bin/env bash\nexit "$SC_FAKE_EXIT"\n' > "$FAKEBIN/shellcheck"; chmod +x "$FAKEBIN/shellcheck"
+printf '#!/usr/bin/env bash\n[ "$SC_FAKE_EXE" = 1 ] && printf %%s "exe001.sh:1:1: warning: Script has a shebang but no executable bits... [EXE001]\\n" >&2\nexit "$SC_FAKE_EXIT"\n' > "$FAKEBIN/shellcheck"; chmod +x "$FAKEBIN/shellcheck"
 # ⑤b 竞态假件（终闸 B 册 F1/F2）：cc 两行缺文件形态／node MODULE_NOT_FOUND——指纹静默臂钉死，FAIL 臂由真件 langs 覆盖
 FAKEBIN2="$SCRATCH/fakebin2"; mkdir -p "$FAKEBIN2"
 cat > "$FAKEBIN2/cc" <<'EOF'
@@ -182,6 +233,28 @@ STUBBIN="$SCRATCH/stubbin"; mkdir -p "$STUBBIN"
 for t in bash shellcheck python3; do command -v "$t" >/dev/null 2>&1 && ln -s "$(command -v "$t")" "$STUBBIN/$t"; done
 if out="$(cd "$A" && PATH="$STUBBIN" "$(command -v bun)" run "$SCRATCH/driver.ts" nolang 2>&1)"; then ok "⑥ probe 全缺（stubbin）：.mjs/.ts/.c/.cpp 静默＋.sh/.py 照常＋闸不崩"; else bad "⑥: $out"; fi
 if out="$(PATH="$FAKEBIN2:$PATH" run_drv race)"; then ok "⑤b 假件钉竞态静默（gcc 两行缺文件形态＋node MODULE_NOT_FOUND）"; else bad "⑤b: $out"; fi
+
+# ⑦/⑧ ccdb 臂＋⑨/⑩/⑪ 反射去重（ag-131f66）：⑦b 裸跑对照＝base 降噪静默的必红证据（缺 include fatal 领头）
+if command -v node >/dev/null 2>&1 && { command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || command -v clang++ >/dev/null 2>&1; }; then
+  bare="$(cd "$CCDB" && for c in c++ g++ clang++; do command -v "$c" >/dev/null 2>&1 || continue; "$c" -fsyntax-only src/proj.cpp 2>&1; break; done || true)"
+  case "$bare" in *"No such file or directory"*) ok "⑦b 裸跑对照：缺 include fatal 领头（base 必红证据，断言2 对比臂）";; *) bad "⑦b: 裸跑对照未现缺 include 指纹: $bare";; esac
+  export SC_CCDB="$CCDB" SC_CCEMPTY="$CCEMPTY"
+  if out="$(run_drv ccdb)"; then ok "⑦ ccdb 条目真语法错 FAIL 无指纹＋flags 生效＋无条目借同目录邻居"; else bad "⑦: $out"; fi
+  if out="$(run_drv ccdbEmpty)"; then ok "⑧ 全无条目库回退裸跑照报（.c）"; else bad "⑧: $out"; fi
+else
+  ok "⑦⑧ c++ 族缺失，skip"
+fi
+if command -v ruff >/dev/null 2>&1; then
+  if out="$(run_drv dedupRuff)"; then ok "⑪ ruff 首报含 --fix hint＋同指纹第二次去重"; else bad "⑪: $out"; fi
+else
+  ok "⑪ ruff 缺失，skip"
+fi
+if out="$(SC_FAKE_EXE=1 SC_FAKE_EXIT=1 PATH="$FAKEBIN:$PATH" run_drv exeHint)"; then ok "⑩ EXE001 首报附 chmod hint＋同指纹去重（假 binary 钉语义）"; else bad "⑩: $out"; fi
+if command -v shellcheck >/dev/null 2>&1; then
+  if out="$(run_drv dedupSh)"; then ok "⑨ shellcheck 去重（二写零后缀／修复静默／复写复位再报）＋bash 臂同款"; else bad "⑨: $out"; fi
+else
+  ok "⑨ 真 shellcheck 缺失，skip"
+fi
 
 if bun run "$SCRATCH/off.ts" >/dev/null 2>&1; then ok "④ kill switch SYNTAX_CHECK_OFF=1 → 零 hook"; else bad "④ kill switch 失效"; fi
 
