@@ -85,6 +85,7 @@ function dedupReport(file, arm, label, out, re) {
 // 不在位落回 probe 链——10s 预算共享不变；全无条目＝现状裸跑，cFail 口径不动
 const ccdbCache = new Map() // ccdb 路径 → {mtime, ents:[{real, cc, args}]}
 const CC_KEEP = /^-(I|isystem|include|D|std=)/
+const CC_LEAD = /^(?:cc|gcc|clang|c\+\+|g\+\+|clang\+\+)$/ // argv[0] 白名单：repo 内容不得静默决定 hook 内被执行的程序（评审环 R1-C1；ccache 等 wrapper 条目弃用落裸跑 flags 兜底）
 
 function ccArgs(toks, self) {
   const stem = self.replace(/.*\//, "")
@@ -95,7 +96,7 @@ function ccArgs(toks, self) {
     if (t === "-c" || t === self || t.endsWith("/" + stem)) continue
     if (!CC_KEEP.test(t)) continue
     out.push(t)
-    if ((t === "-I" || t === "-isystem" || t === "-include") && toks[i + 1] && !toks[i + 1].startsWith("-")) out.push(toks[++i]) // 两段式 -I dir
+    if ((t === "-I" || t === "-isystem" || t === "-include" || t === "-D") && toks[i + 1] && !toks[i + 1].startsWith("-")) out.push(toks[++i]) // 两段式 -I/-isystem/-include/-D 值（-D FOO 剥值即 gcc 吞后随 flag 当宏名→干净文件假 FAIL，评审环 R1-B3）
   }
   return out
 }
@@ -115,7 +116,8 @@ function loadCcdb(path) {
         const raw = resolve(String(e.directory || base), e.file)
         let real
         try { real = realpathSync(raw) } catch { real = raw }
-        return { real, cc: toks[0] || "", args: ccArgs(toks, raw) }
+        const lead = toks[0] && CC_LEAD.test(toks[0].replace(/.*\//, "")) ? toks[0] : ""
+        return { real, cc: lead, args: ccArgs(toks, raw) }
       })
       .filter((e) => e.cc && e.args.length)
   } catch {} // 坏 json＝空库，同全无条目回退裸跑
@@ -139,10 +141,13 @@ async function cCheck(file, cmds) {
     let real
     try { real = realpathSync(file) } catch { real = resolve(file) }
     const { ents } = loadCcdb(ccdb)
-    const ent = ents.find((e) => e.real === real) || ents.find((e) => dirname(e.real) === dirname(real)) // 本文件条目优先；无则借同目录邻居 flags（异目录条目不借）
-    if (ent) {
-      lead = [ent.cc, ...cmds]
-      args = [...ent.args, "-fsyntax-only", file]
+    const self = ents.find((e) => e.real === real)
+    const nb = self ? null : ents.find((e) => dirname(e.real) === dirname(real)) // 本文件条目优先；无则借同目录邻居（异目录条目不借）
+    if (self) {
+      lead = [self.cc, ...cmds]
+      args = [...self.args, "-fsyntax-only", file]
+    } else if (nb) {
+      args = [...nb.args, "-fsyntax-only", file] // 邻居仅借 flags：编译器仍走本语言 probe 链（借 c++ 领队编 .c＝假 FAIL，评审环 R1-B2）
     }
   }
   const r = await firstRun(lead, args)

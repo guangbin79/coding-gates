@@ -140,6 +140,14 @@ if (scenario === "resolve") {
   const r3 = await call(R + "badnew.cpp")
   if (!has(r3, "FAIL")) die("无条目未借同目录邻居 flags（base 裸跑静默必红，断言3）")
   if ((r3.out + r3.text).includes("No such file or directory")) die("邻居臂摘要含缺 include 指纹行（借到异目录 -I 即现形）")
+} else if (scenario === "ccdb2") {
+  // ⑫/⑬ 评审环 R1 修复验证：两段式 -D 值保留＋邻居借 flags 不借编译器
+  const R = process.env.SC_CCDB + "/src/"
+  const r2 = await call(R + "twod.cpp")
+  if (!has(r2, "FAIL")) die("两段式 -D 条目臂未报真语法错")
+  if ((r2.out + r2.text).includes("macro names")) die("两段式 -D 值被剥：gcc 吞后随 flag 当宏名（假 FAIL 领头）")
+  if (!(r2.out + r2.text).includes("expected")) die("两段式 -D 条目 flags 未生效：未报真语法错")
+  if (!clean(await call(R + "bad2.c"))) die("邻居借 flags 连带 c++ 领队把 C 当 C++ 编（假 FAIL，R1-B2）")
 } else if (scenario === "ccdbEmpty") {
   // ⑧ 全无条目库：必须回退现状裸跑照报（.c 真语法错）
   if (!has(await call(process.env.SC_CCEMPTY + "/src/bad2.c"), "FAIL")) die("全无条目库未回退裸跑（.c 语法错应报）")
@@ -240,6 +248,7 @@ if command -v node >/dev/null 2>&1 && { command -v c++ >/dev/null 2>&1 || comman
   case "$bare" in *"No such file or directory"*) ok "⑦b 裸跑对照：缺 include fatal 领头（base 必红证据，断言2 对比臂）";; *) bad "⑦b: 裸跑对照未现缺 include 指纹: $bare";; esac
   export SC_CCDB="$CCDB" SC_CCEMPTY="$CCEMPTY"
   if out="$(run_drv ccdb)"; then ok "⑦ ccdb 条目真语法错 FAIL 无指纹＋flags 生效＋无条目借同目录邻居"; else bad "⑦: $out"; fi
+  if out="$(run_drv ccdb2)"; then ok "⑫⑬ 两段式 -D 值保留＋邻居仅借 flags 不借编译器"; else bad "⑫⑬: $out"; fi
   if out="$(run_drv ccdbEmpty)"; then ok "⑧ 全无条目库回退裸跑照报（.c）"; else bad "⑧: $out"; fi
 else
   ok "⑦⑧ c++ 族缺失，skip"
