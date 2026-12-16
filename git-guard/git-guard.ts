@@ -2,7 +2,9 @@
 // ①线性历史：git merge 须 --ff-only 或 --squash（2026-12-09 用户裁定：多 agent 并行
 //   开发以 squash 整合；--abort/--quit/--continue 裸 merge 不受限），git pull 须
 //   --rebase/-r 或 --ff-only ②worktree add 形态：../<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>
-//   [-4位随机]，同级父目录、禁斜杠 ③commit message：英文 Conventional Commits——
+//   [-4位随机]，同级父目录、禁斜杠（v2.5 增原生 worktree_create 工具面拦截：Code Mode
+//   execute 代码文本启发式——内置工具落位 opencode 内部存储＝非同级，拦＋教走 shell）
+//   ③commit message：英文 Conventional Commits——
 //   全命令面检查（-m 值可跨行，分片会切碎引号误拦，2026-12-09 实证）④worktree janitor：
 //   execute.before 观测本会话 worktree add（after 对 bash 面未实证触发——2026-12-09 实弹
 //   janitor 静默失效根因；before 已被 merge 探针实证），空闲巡检——树净（除自噪声）∧ 分支
@@ -72,6 +74,7 @@ export default {
     const KILL = `豁免仅服务级生效：opencode serve 进程 env 设 GIT_GUARD_OFF=1 并重启服务（全部 git 闸失效，自担风险并须向用户披露）；常规解法＝按上述指引清理文件后重试`;
     const LINEAR = `[guard-v2.3] 线性历史铁律：禁 merge commit——git merge 须带 --ff-only 或 --squash（squash 整合不产生合并提交）；git pull 须带 --rebase/-r 或 --ff-only；--abort/--quit/--continue 不受限。来源 AGENTS.md「Git Worktree 铁律」（2026-12-09 用户裁定：多 agent 并行开发以 squash 整合）。`;
     const WT_RULE = `worktree 铁律：须 ../\${REPO}__wt-\${TYPE}-\${BRIEF}__\${MMDDHHMM}[-4位随机]，签出于仓库同级父目录、路径禁斜杠。`;
+    const WT_NATIVE = `[guard-v2.5] worktree 铁律：opencode 内置 worktree_create 落位在 opencode 内部存储（非主仓同级父目录），禁用——请改走 shell 面按上述铁律形态创建 worktree（命令面守卫可见、janitor 可代管）。2026-12-16 漏拦事故：worktree_create 经 Code Mode execute 内联绕过命令面守卫。`;
 
     // -b/-B/--prefix 后跟一个值参数，取路径时须连值一起跳过
     const VALUE_FLAGS = new Set(["-b", "-B", "--prefix"]);
@@ -372,6 +375,13 @@ export default {
       let cmd = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
+        // 原生工具面（v2.5）：Code Mode execute 内联调用 worktree_create 不经 bash 命令面
+        //（2026-12-16 漏拦事故）——代码文本启发式拦截＋教学。fail-open 同既有口径：
+        // 变量间接/动态构造绕过不设防，升级条件：实际二次事故
+        if (tool === "execute" && /worktree_create/.test(String(event?.input?.code ?? ""))) {
+            block = WT_NATIVE;
+            if (debug) logF(`[${new Date().toISOString()}] BLOCK native worktree_create`);
+        }
         if (tool !== "bash" && tool !== "shell") return;
         cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
         if (!cmd) return;
