@@ -40,10 +40,11 @@ link() {
 
 # ocr_hint：探测 OpenCodeReview 前置件（ocr CLI＋~/.config/opencode/plugins/open-code-review.ts），
 # 缺任一件向 stderr 打缺失清单与安装指引；恒返回 0——不代装、不拦截（仅 review-loop 分支调用）。
+ocr_plugin_present() { [ -e "$PLUGINS/open-code-review.ts" ] || [ -L "$PLUGINS/open-code-review.ts" ]; } # 三处共用判定（悬挂链接算在位）——防漂移
 ocr_hint() {
   local missing=""
   command -v ocr >/dev/null 2>&1 || missing="ocr CLI"
-  [ -e "$HOME/.config/opencode/plugins/open-code-review.ts" ] || missing="${missing:+$missing、}~/.config/opencode/plugins/open-code-review.ts"
+  ocr_plugin_present || missing="${missing:+$missing、}~/.config/opencode/plugins/open-code-review.ts"
   [ -n "$missing" ] || return 0
   cat >&2 <<EOF
 提示：未检测到 OpenCodeReview（缺失：$missing）——review-loop 评审矩阵的 ocr_review 快筛与「ocr 干净」豁免不可用（终闸不受影响）。安装（上游文档 https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md）：
@@ -61,13 +62,15 @@ compat_baseline() {
   local dir="$PLUGINS/open-code-review" ocr openc real
   ocr="$(command -v ocr 2>/dev/null || echo missing)"
   openc="$(command -v opencode 2>/dev/null || echo missing)"
-  if [ -e "$PLUGINS/open-code-review.ts" ] || [ -L "$PLUGINS/open-code-review.ts" ]; then
+  if ocr_plugin_present; then
     real="$(readlink -f "$PLUGINS/open-code-review.ts")"
   else
     real="missing"
   fi
-  # 只写不校验不拦截：mkdir/落盘失败吞掉，不改安装器退出码（deps_hint 同款守卫纪律）
-  { mkdir -p "$dir" && printf 'ocr-cli=%s\nopencode=%s\nplugin-real=%s\n' "$ocr" "$openc" "$real" > "$dir/.compat"; } 2>/dev/null || true
+  # 只写不校验不拦截：失败留一行 stderr 痕迹、不改安装器退出码（deps_hint 同款：提示可见、不拦截）
+  if ! { mkdir -p "$dir" && printf 'ocr-cli=%s\nopencode=%s\nplugin-real=%s\n' "$ocr" "$openc" "$real" > "$dir/.compat"; } 2>/dev/null; then
+    echo "提示：.compat 基线落盘失败（$dir 不可写？）——部署后 drift 对照不可用" >&2 || true
+  fi
 }
 
 # ocr_version_hint：部署后采样 ocr version 打对照提示（仅提示不阻断；失败不拦截）。
@@ -78,8 +81,8 @@ ocr_version_hint() {
   fi
   local v plugin=""
   v="$(ocr version 2>/dev/null | head -1 || true)"
-  # CLI 在位但上游插件缺位：ocr_review 同样不会注册——对照 ocr_hint 双件检查补齐提示面
-  [ -e "$PLUGINS/open-code-review.ts" ] || [ -L "$PLUGINS/open-code-review.ts" ] || plugin="——注意：上游 open-code-review.ts 缺位，ocr_review 工具不会注册，闸将空转 no-op（安装指引见 review-loop 分支提示）"
+  # CLI 在位但上游插件缺位：ocr_review 同样不会注册——共用判定补齐提示面
+  ocr_plugin_present || plugin="——注意：上游 open-code-review.ts 缺位，ocr_review 工具不会注册，闸将空转 no-op（安装指引见 review-loop 分支提示）"
   echo "提示：ocr-queue-gate 部署完成——ocr version: ${v:-采样失败}${plugin}（排队闸依赖 ocr_review 工具在位；工具名消失＝闸自动 no-op）" >&2
 }
 

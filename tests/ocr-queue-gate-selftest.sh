@@ -26,14 +26,18 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
 echo "--- RED-first 实证 ---"
 flockish="$("$BUN" -e 'console.log(typeof Bun.flock+"/"+typeof navigator?.locks)' 2>/dev/null || echo unknown)"
 if [ "$flockish" = "undefined/undefined" ]; then ok "③ bun $("$BUN" --version) 无原生 flock → 固化 holder 子进程"; else bad "③ bun flock 面变化：$flockish ——固化选择须人工复核"; fi
-PLOCK="$SCRATCH/probe.lock"
-( sleep 5 | flock -x "$PLOCK" -c 'echo LOCKED; cat > /dev/null' > "$SCRATCH/probe.out" & )
-h=""; n=0
-while [ "$h" != "LOCKED" ] && [ "$n" -lt 30 ]; do h="$(cat "$SCRATCH/probe.out" 2>/dev/null)"; sleep 0.1; n=$((n+1)); done
-[ "$h" = "LOCKED" ] && ok "③b 握手输出 LOCKED（取得确认）" || bad "③b 握手缺 LOCKED（3s 未达）"
-if flock -n -x "$PLOCK" -c 'echo x' >/dev/null 2>&1; then bad "③b flock 未互斥（holder 在位 second 抢到）"; else ok "③b flock 互斥成立"; fi
-sleep 5
-if flock -n -x "$PLOCK" -c 'echo x' >/dev/null 2>&1; then ok "③b holder stdin 断开→锁自释放"; else bad "③b 锁泄漏（holder 死后仍 blocked）"; fi
+if command -v flock >/dev/null 2>&1; then
+  PLOCK="$SCRATCH/probe.lock"
+  ( sleep 5 | flock -x "$PLOCK" -c 'echo LOCKED; cat > /dev/null' > "$SCRATCH/probe.out" & )
+  h=""; n=0
+  while [ "$h" != "LOCKED" ] && [ "$n" -lt 30 ]; do h="$(cat "$SCRATCH/probe.out" 2>/dev/null)"; sleep 0.1; n=$((n+1)); done
+  [ "$h" = "LOCKED" ] && ok "③b 握手输出 LOCKED（取得确认）" || bad "③b 握手缺 LOCKED（3s 未达）"
+  if flock -n -x "$PLOCK" -c 'echo x' >/dev/null 2>&1; then bad "③b flock 未互斥（holder 在位 second 抢到）"; else ok "③b flock 互斥成立"; fi
+  sleep 5
+  if flock -n -x "$PLOCK" -c 'echo x' >/dev/null 2>&1; then ok "③b holder stdin 断开→锁自释放"; else bad "③b 锁泄漏（holder 死后仍 blocked）"; fi
+else
+  bad "③b flock 不在 PATH——util-linux 缺件，锁语义探针无法裁定（缺件≠互斥成立）"
+fi
 
 echo "--- driver：假上游＋本闸（HOME 沙箱＋timeout 有界）---"
 SESS="$SCRATCH/session"; HB2="$SESS/s2/.review-loop/.ocr-queue-wait"; DRVHOME="$SCRATCH/drvhome"; mkdir -p "$SESS" "$DRVHOME"
@@ -73,7 +77,7 @@ const p2 = wrapped({ sleepMs: 200 }, { sessionID: "s2" })
 const [r1, r2] = await Promise.all([p1, p2])
 const by = (tag, sid) => LOG.filter((l) => l[0] === tag && l[2] === sid).map((l) => l[1])
 const s1s = by("start", "s1")[0], s1e = by("end", "s1")[0], s2s = by("start", "s2")[0], s2e = by("end", "s2")[0]
-writeFileSync(process.env.OUT2, JSON.stringify({ b_serial: (s1e <= s2s) || (s2e <= s1s), d_equiv: r1.content === "orig-result" && r2.content === "orig-result", hb_gone: !existsSync(hbOf("s1")) && !existsSync(hbOf("s2")), s2_start: s2s }))
+writeFileSync(process.env.OUT2, JSON.stringify({ b_serial: (s1e <= s2s) || (s2e <= s1s), d_equiv: r1.content === "orig-result" && r2.content === "orig-result", hb_gone: !existsSync(hbOf("s1")) && !existsSync(hbOf("s2")) && !existsSync(hbOf("s0")), s2_start: s2s }))
 EOF
 ( env OCR_QUEUE_HEARTBEAT_MS=200 SESS_DIR="$SESS" GATE_TS="$GATE" OUT1="$SCRATCH/out1.json" OUT2="$SCRATCH/out2.json" HOME="$DRVHOME" timeout 30 "$BUN" run "$SCRATCH/driver.ts" > "$SCRATCH/driver.err" 2>&1 ) &
 DRV=$!
