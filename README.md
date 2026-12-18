@@ -61,8 +61,13 @@ C/C++ noise gate: only lines containing `error:` adjudicate; when every adjudica
 | goal-gate | `~/.config/opencode/skills/goal-gate` | `goal-gate/opencode` |
 | recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
 | syntax-check | `~/.config/opencode/plugins/syntax-check.ts` | `syntax-check/syntax-check.ts` |
+| ocr-queue-gate | `~/.config/opencode/plugins/zz-ocr-queue-gate.ts` | `ocr-queue-gate/ocr-queue-gate.ts` |
 
 Hooks are not deployed: the review-loop plugin self-configures `core.hooksPath` to its artifact root, which since the 2026-11-08 extraction resolves inside this repo (`review-loop/hooks`, beside the plugin). Legacy `review-loop/install.sh` (enroll/unenroll/audit helpers) now wires from this repo too.
+
+The `ocr-queue-gate` symlink is `zz-`-prefixed on purpose: opencode runs plugin `tool.transform` callbacks in filename order, replaying them on every registry rebuild (verified on 2.6.3), and the wrapper must run after the upstream `open-code-review.ts` registers `ocr_review` — a bare `ocr-queue-gate.ts` sorts before it and would silently no-op.
+
+**ocr-queue-gate — OCR serial queue + queue heartbeat.** Wraps the upstream `ocr_review` tool at the plugin layer (the official `open-code-review.ts` stays untouched): before running the wrapped review it acquires a machine-level lock at `~/.opencodereview/review.lock` — a `flock` holder subprocess keeps the lock while stdin stays open, so it self-releases if the process dies — making concurrent reviews queue serially instead of racing the shared local GLM endpoint; for the whole wait+run it touches `<session cwd>/.review-loop/.ocr-queue-wait` (default every 30 s) so a long queue wait doesn't look like a hung session to external watchers, removing the marker on completion. No-op condition: if the `ocr_review` tool name disappears (ocr replaced by another reviewer), the transform misses and the gate is inert. Bypass surface: `ocr` CLI calls made directly in the shell don't go through the tool and don't queue. Lock failure fails open (runs unserialized). `./install.sh ocr-queue-gate` also records an install-time baseline under `~/.config/opencode/plugins/open-code-review/.compat` (ocr CLI / opencode / upstream plugin real path) and prints a non-blocking `ocr version` notice.
 
 ## Verification
 
@@ -82,6 +87,8 @@ The sandbox test runs the installer under a throwaway `HOME` (mktemp) and assert
 | `REVIEW_LOOP_DEBUG` | off | `=1` logs every gate evaluation under `.review-loop/` |
 | `REVIEW_LOOP_IDLE_MIN_S` | `10` | Idle seconds before completion gates run (e2e/dry-run knob) |
 | `REVIEW_LOOP_COOLDOWN_S` | `600` | Marker cooldown window between injections (e2e/dry-run knob) |
+| `OCR_QUEUE_HEARTBEAT_MS` | `30000` | Heartbeat touch interval of the ocr queue gate (e2e/dry-run knob) |
+| `OCR_QUEUE_DEBUG` | off | `=1` appends queue-gate decisions to `<cwd>/.review-loop/.ocr-queue-gate.log` |
 
 ## Safety Model
 
