@@ -21,13 +21,13 @@ const dbg = (cwd, line) => {
 // 管道随父亡自动闭→holder 退→锁自释放（util-linux 2.39.3 实弹）；detached+组杀清尽 sh/cat。
 const acquire = () => new Promise((res) => {
   try { mkdirSync(join(homedir(), ".opencodereview"), { recursive: true }) } catch {}
-  let child, settled = false
+  let child, settled = false, dead = false
   const done = (v) => { if (!settled) { settled = true; res(v) } }
   try { child = spawn("flock", ["-x", LOCK, "-c", "echo LOCKED; cat > /dev/null"], { stdio: ["pipe", "pipe", "ignore"], detached: true }) }
   catch { return done(null) }
   child.on("error", () => done(null)) // flock 缺失等 spawn 失败：无锁直跑（fail-open）
-  child.on("exit", () => done(null)) // holder 意外退出：不挂死，无锁直跑
-  child.stdout.on("data", (d) => { if (String(d).includes("LOCKED")) done({ release: () => { try { process.kill(-child.pid, "SIGTERM") } catch {} } }) })
+  child.on("exit", () => { dead = true; done(null) }) // holder 意外退出：不挂死，无锁直跑；dead 兼防 pid 复用误杀
+  child.stdout.on("data", (d) => { if (String(d).includes("LOCKED")) done({ release: () => { if (!dead) try { process.kill(-child.pid, "SIGTERM") } catch {} } }) })
 })
 const heartbeat = (cwd) => {
   const dir = join(cwd, ".review-loop"), file = join(dir, ".ocr-queue-wait")
@@ -38,7 +38,7 @@ const heartbeat = (cwd) => {
 const cwdOf = async (ctx, sessionID) => {
   try {
     const s = await ctx.session.get({ sessionID }), d = s?.location?.directory ?? "", sp = s?.subpath
-    return (sp === undefined || sp === "" ? d : join(d, sp)) || ctx.location?.directory || ""
+    return (!sp ? d : join(d, sp)) || ctx.location?.directory || ""
   } catch { return ctx.location?.directory || "" }
 }
 export default {
@@ -58,7 +58,7 @@ export default {
             if (cwd) hb = heartbeat(cwd) // 心跳覆盖排队窗口（僵态梯成因面）
             rel = await acquire()
             dbg(cwd, rel ? "locked: run" : "lock-unavailable: fail-open run")
-            return await orig(input, toolCtx)
+            return await orig.call(tool, input, toolCtx) // call(tool)：兼容未来 method 形态 execute 的 this 依赖
           } finally {
             if (hb) hb.stop()
             if (rel) rel.release()

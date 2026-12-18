@@ -59,7 +59,6 @@ EOF
 # （本机实测落盘，仅供部署后 drift 对照；只写不校验不拦截）。
 compat_baseline() {
   local dir="$PLUGINS/open-code-review" ocr openc real
-  mkdir -p "$dir"
   ocr="$(command -v ocr 2>/dev/null || echo missing)"
   openc="$(command -v opencode 2>/dev/null || echo missing)"
   if [ -e "$PLUGINS/open-code-review.ts" ] || [ -L "$PLUGINS/open-code-review.ts" ]; then
@@ -67,7 +66,8 @@ compat_baseline() {
   else
     real="missing"
   fi
-  printf 'ocr-cli=%s\nopencode=%s\nplugin-real=%s\n' "$ocr" "$openc" "$real" > "$dir/.compat"
+  # 只写不校验不拦截：mkdir/落盘失败吞掉，不改安装器退出码（deps_hint 同款守卫纪律）
+  { mkdir -p "$dir" && printf 'ocr-cli=%s\nopencode=%s\nplugin-real=%s\n' "$ocr" "$openc" "$real" > "$dir/.compat"; } 2>/dev/null || true
 }
 
 # ocr_version_hint：部署后采样 ocr version 打对照提示（仅提示不阻断；失败不拦截）。
@@ -76,9 +76,11 @@ ocr_version_hint() {
     echo "提示：ocr CLI 不在 PATH——ocr-queue-gate 将空转 no-op（ocr_review 工具不会注册），安装指引见 review-loop 分支提示" >&2
     return 0
   fi
-  local v
+  local v plugin=""
   v="$(ocr version 2>/dev/null | head -1 || true)"
-  echo "提示：ocr-queue-gate 部署完成——ocr version: ${v:-采样失败}（排队闸依赖 ocr_review 工具在位；工具名消失＝闸自动 no-op）" >&2
+  # CLI 在位但上游插件缺位：ocr_review 同样不会注册——对照 ocr_hint 双件检查补齐提示面
+  [ -e "$PLUGINS/open-code-review.ts" ] || [ -L "$PLUGINS/open-code-review.ts" ] || plugin="——注意：上游 open-code-review.ts 缺位，ocr_review 工具不会注册，闸将空转 no-op（安装指引见 review-loop 分支提示）"
+  echo "提示：ocr-queue-gate 部署完成——ocr version: ${v:-采样失败}${plugin}（排队闸依赖 ocr_review 工具在位；工具名消失＝闸自动 no-op）" >&2
 }
 
 # probe <tool>：PATH 首个命中须可执行才算在——command -v 会静默跳过非可执行占位（假 binary 隔离失效），
