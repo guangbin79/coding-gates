@@ -86,17 +86,13 @@ ocr_version_hint() {
   echo "提示：ocr-queue-gate 部署完成——ocr version: ${v:-采样失败}${plugin}（排队闸依赖 ocr_review 工具在位；工具名消失＝闸自动 no-op）" >&2
 }
 
-# ocr_rules_hint：ocr-lint-rules 部署后提示（照 ocr_version_hint 形态，仅提示不阻断）——
-# 补充方法＋验证命令；ocr CLI 缺位时一行预警（规则暂不生效，装 ocr 后自动生效）。
-# stderr 不可写（如 2>&-）时写失败被 || true 吞掉、不改安装器退出码——deps_hint 同款守卫。
+# ocr_rules_hint：ocr-lint-rules 部署后提示（照 ocr_version_hint 形态：内建 echo、仅提示不阻断；stderr 写失败被 || true 吞掉不改退出码——deps_hint 同款守卫）。
 ocr_rules_hint() {
   if ! command -v ocr >/dev/null 2>&1; then
     echo "提示：ocr CLI 不在 PATH——评审规则已部署但暂不生效，装 ocr 后自动生效" >&2 || true
     return 0
   fi
-  cat >&2 <<EOF || true
-提示：ocr-lint-rules 部署完成——评审规则经 ~/.opencodereview/rule.json 全局层生效（编辑 $REPO/ocr-lint-rules/rule.json 即时生效，无需重装）；单文件验证：ocr rules check <文件>
-EOF
+  echo "提示：ocr-lint-rules 部署完成——评审规则经 ~/.opencodereview/rule.json 全局层生效（编辑 $REPO/ocr-lint-rules/rule.json 即时生效，无需重装）；单文件验证：ocr rules check <文件>" >&2 || true
 }
 
 # probe <tool>：PATH 首个命中须可执行才算在——command -v 会静默跳过非可执行占位（假 binary 隔离失效），

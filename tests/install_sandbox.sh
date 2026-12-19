@@ -205,6 +205,10 @@ fi
 mkdir -p "$SBX6/stubbin"; for t in bash dirname mkdir readlink ln; do ln -s "$(command -v "$t")" "$SBX6/stubbin/$t"; done
 out="$(PATH="$SBX6/stubbin" HOME="$SBX6" bash "$REPO/install.sh" ocr-lint-rules 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'ocr CLI 不在 PATH'; then pass; else fail "ocr-lint-rules 缺位 ocr 预警不拦 (rc=$rc)"; fi
+# ocr 在位正向：stubbin 补假 ocr（正向分支只 echo 提示不调 ocr，机器无关；§6 双向同款）→ 完成提示出现
+printf '#!/usr/bin/env bash\n' > "$SBX6/stubbin/ocr"; chmod +x "$SBX6/stubbin/ocr"
+out="$(PATH="$SBX6/stubbin" HOME="$SBX6" bash "$REPO/install.sh" ocr-lint-rules 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '部署完成'; then pass; else fail "ocr-lint-rules 在位完成提示 (rc=$rc)"; fi
 # 沙箱全局层实弹探针：HOME 沙箱部署后 ocr rules check 经 ~/.opencodereview/rule.json 命中种子规则
 if command -v ocr >/dev/null 2>&1; then
   gout="$(cd "$REPO" && HOME="$SBX6" ocr rules check install.sh 2>&1)" # stderr 一并入 gout：失败时诊断可见

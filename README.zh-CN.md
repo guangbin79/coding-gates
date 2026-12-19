@@ -74,7 +74,7 @@ hooks 不部署：review-loop 插件自配 `core.hooksPath` 指向其工件根�
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 31 项：各目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1、python3/bun 依赖探测缺时仅提示、部署的 ocr 评审规则在沙箱 `HOME` 下可解析（其中四项在 `python3`/`bun`/`ocr` 本体缺席时条件跳过）。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
+沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 32 项：各目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1、python3/bun 依赖探测缺时仅提示、部署的 ocr 评审规则在沙箱 `HOME` 下可解析（其中四项在 `python3`/`bun`/`ocr` 本体缺席时条件跳过）。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
 
 ## 配置
 
