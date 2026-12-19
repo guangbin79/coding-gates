@@ -79,7 +79,7 @@ The `ocr-queue-gate` symlink is `zz-`-prefixed on purpose: opencode runs plugin 
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 30 checks: all targets deploy with symlinks resolving into the repo, re-runs are idempotent, pre-set foreign targets are refused with exit 1, the python3/bun dependency probes print hints only when missing, and the deployed ocr review rules resolve in a sandboxed `HOME` (four checks conditionally skip when `python3`/`bun`/`ocr` themselves are absent). Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
+The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 31 checks: all targets deploy with symlinks resolving into the repo, re-runs are idempotent, pre-set foreign targets are refused with exit 1, the python3/bun dependency probes print hints only when missing, and the deployed ocr review rules resolve in a sandboxed `HOME` (four checks conditionally skip when `python3`/`bun`/`ocr` themselves are absent). Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
 
 ## Configuration
 

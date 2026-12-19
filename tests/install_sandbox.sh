@@ -201,9 +201,13 @@ if HOME="$SBX6" bash "$REPO/install.sh" ocr-lint-rules >/dev/null 2>&1; then
 else
   fail "ocr-lint-rules 幂等重跑退出 0"
 fi
+# ocr 缺位预警不拦（ocr_rules_hint 负分支，§7 stubbin 同款、机器无关）：退出 0 且 stderr 含预警行
+mkdir -p "$SBX6/stubbin"; for t in bash dirname mkdir readlink ln; do ln -s "$(command -v "$t")" "$SBX6/stubbin/$t"; done
+out="$(PATH="$SBX6/stubbin" HOME="$SBX6" bash "$REPO/install.sh" ocr-lint-rules 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q 'ocr CLI 不在 PATH'; then pass; else fail "ocr-lint-rules 缺位 ocr 预警不拦 (rc=$rc)"; fi
 # 沙箱全局层实弹探针：HOME 沙箱部署后 ocr rules check 经 ~/.opencodereview/rule.json 命中种子规则
 if command -v ocr >/dev/null 2>&1; then
-  gout="$(cd "$REPO" && HOME="$SBX6" ocr rules check install.sh 2>/dev/null)"
+  gout="$(cd "$REPO" && HOME="$SBX6" ocr rules check install.sh 2>&1)" # stderr 一并入 gout：失败时诊断可见
   if printf '%s\n' "$gout" | grep -q 'Source: Global' && printf '%s\n' "$gout" | grep -qF 'shell 纪律'; then
     pass
   else

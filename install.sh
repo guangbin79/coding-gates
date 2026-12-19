@@ -88,12 +88,13 @@ ocr_version_hint() {
 
 # ocr_rules_hint：ocr-lint-rules 部署后提示（照 ocr_version_hint 形态，仅提示不阻断）——
 # 补充方法＋验证命令；ocr CLI 缺位时一行预警（规则暂不生效，装 ocr 后自动生效）。
+# stderr 不可写（如 2>&-）时写失败被 || true 吞掉、不改安装器退出码——deps_hint 同款守卫。
 ocr_rules_hint() {
   if ! command -v ocr >/dev/null 2>&1; then
-    echo "提示：ocr CLI 不在 PATH——评审规则已部署但暂不生效，装 ocr 后自动生效" >&2
+    echo "提示：ocr CLI 不在 PATH——评审规则已部署但暂不生效，装 ocr 后自动生效" >&2 || true
     return 0
   fi
-  cat >&2 <<EOF
+  cat >&2 <<EOF || true
 提示：ocr-lint-rules 部署完成——评审规则经 ~/.opencodereview/rule.json 全局层生效（编辑 $REPO/ocr-lint-rules/rule.json 即时生效，无需重装）；单文件验证：ocr rules check <文件>
 EOF
 }
