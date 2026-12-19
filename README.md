@@ -22,6 +22,7 @@ cd coding-gates
 ./install.sh goal-gate     # deploys 1 symlink
 ./install.sh recall-check  # deploys 1 symlink
 ./install.sh syntax-check  # deploys 1 symlink
+./install.sh ocr-lint-rules  # deploys 1 symlink (global ocr review rules)
 ```
 
 No args or a bad arg prints usage and exits non-zero. Guard discipline: a target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」 and exit 1 — your existing tooling is never clobbered. Targets pointing into this repo, or missing ones, are (re-)linked idempotently. Restart opencode (or reload plugins) after installing.
@@ -49,6 +50,8 @@ No args or a bad arg prints usage and exits non-zero. Guard discipline: a target
 
 C/C++ noise gate: only lines containing `error:` adjudicate; when every adjudicating line matches the missing-file fingerprints (`No such file or directory` / `file not found` / `no input files`) the file is silently skipped — a real syntax error still FAILs, and the loose fingerprints also swallow the write-then-delete race. Three boundaries: `.h`/`.hpp` are never adjudicated (headers have no independent compile context); the host compiler's default `-std` is the ceiling — C++17+ features can false-FAIL on an old g++, and the gate deliberately pins no `-std`; `bun build --no-bundle` does not resolve imports, so missing modules never false-FAIL. `node --check` is JS-only by design (it rejects valid TypeScript).
 
+**ocr-lint-rules — global ocr review rules.** Deploys `ocr-lint-rules/rule.json` as a symlink to `~/.opencodereview/rule.json` — the global review-rules layer of the [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) `ocr` CLI — so editing the repo file takes effect immediately, no reinstall (the continuous-supplement mechanism). Rule discovery precedence: custom `--rule` > project `.opencodereview/rule.json` > global `~/.opencodereview/rule.json` > system built-in; each entry maps a doublestar glob (`**`, `{a,b}` braces) to a review guideline, and `merge_system_rule: true` merges with the matched system rule instead of replacing it (all seed rules are `true`, keeping the system correctness/security/performance dimensions). Seed rules cover code paths only (`.sh`/`.bash`, `.py`, `.ts`/`.mts`/`.cts`) with machine-checkable lint discipline; verify with `ocr rules check <file>`, selftest: `bash tests/ocr-lint-rules-selftest.sh`.
+
 ## Deployment Targets
 
 | Gate | Symlink | Repo source |
@@ -62,6 +65,7 @@ C/C++ noise gate: only lines containing `error:` adjudicate; when every adjudica
 | recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
 | syntax-check | `~/.config/opencode/plugins/syntax-check.ts` | `syntax-check/syntax-check.ts` |
 | ocr-queue-gate | `~/.config/opencode/plugins/zz-ocr-queue-gate.ts` | `ocr-queue-gate/ocr-queue-gate.ts` |
+| ocr-lint-rules | `~/.opencodereview/rule.json` | `ocr-lint-rules/rule.json` |
 
 Hooks are not deployed: the review-loop plugin self-configures `core.hooksPath` to its artifact root, which since the 2026-11-08 extraction resolves inside this repo (`review-loop/hooks`, beside the plugin). Legacy `review-loop/install.sh` (enroll/unenroll/audit helpers) now wires from this repo too.
 
@@ -75,7 +79,7 @@ The `ocr-queue-gate` symlink is `zz-`-prefixed on purpose: opencode runs plugin 
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 25 checks: all targets deploy with symlinks resolving into the repo, re-runs are idempotent, pre-set foreign targets are refused with exit 1, and the python3/bun dependency probes print hints only when missing (two checks conditionally skip when the tool itself is absent). Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
+The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 30 checks: all targets deploy with symlinks resolving into the repo, re-runs are idempotent, pre-set foreign targets are refused with exit 1, the python3/bun dependency probes print hints only when missing, and the deployed ocr review rules resolve in a sandboxed `HOME` (four checks conditionally skip when `python3`/`bun`/`ocr` themselves are absent). Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
 
 ## Configuration
 
@@ -101,7 +105,7 @@ The sandbox test runs the installer under a throwaway `HOME` (mktemp) and assert
 
 **How do I update?** `git pull` and re-run `./install.sh <target>` — deployment is by symlink to this repo, so a pull is enough; the installer just refreshes links (idempotent).
 
-**How do I uninstall?** Delete the eight symlinks from the table above (and optionally `git config --unset core.hooksPath` in repos where it points into this checkout, plus the `.review-loop/` marker). Or set the two `*_OFF` switches for a soft disable.
+**How do I uninstall?** Delete the ten symlinks from the table above (and optionally `git config --unset core.hooksPath` in repos where it points into this checkout, plus the `.review-loop/` marker). Or set the two `*_OFF` switches for a soft disable.
 
 **Does it still need dotfiles?** No. The 2026-11-08 extraction made the artifact root self-locating inside this repo; the `~/.dotfiles` fallback only remains for legacy dotfiles-era layouts.
 

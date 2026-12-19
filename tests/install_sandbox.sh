@@ -25,7 +25,8 @@ SBX2="$(mktemp -d)"
 SBX3="$(mktemp -d)"
 SBX4="$(mktemp -d)"
 SBX5="$(mktemp -d)"
-trap 'rm -rf "$SBX" "$SBX2" "$SBX3" "$SBX4" "$SBX5"' EXIT
+SBX6="$(mktemp -d)"
+trap 'rm -rf "$SBX" "$SBX2" "$SBX3" "$SBX4" "$SBX5" "$SBX6"' EXIT
 
 # ---- 1. req-gate 沙箱部署：退出 0，三 symlink 存在且落在本仓 ----
 if HOME="$SBX" bash "$REPO/install.sh" req-gate >/dev/null 2>&1; then
@@ -182,6 +183,43 @@ if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '拒绝覆盖'; then
   pass
 else
   fail "syntax-check 异源目标拒绝覆盖 (rc=$rc)"
+fi
+
+# ---- 8. ocr-lint-rules 同款三查＋沙箱全局层实弹探针 ----
+if HOME="$SBX6" bash "$REPO/install.sh" ocr-lint-rules >/dev/null 2>&1; then
+  pass
+else
+  fail "ocr-lint-rules install 退出 0"
+fi
+if points_into_repo "$SBX6/.opencodereview/rule.json"; then
+  pass
+else
+  fail "ocr-lint-rules symlink 落在本仓: $SBX6/.opencodereview/rule.json"
+fi
+if HOME="$SBX6" bash "$REPO/install.sh" ocr-lint-rules >/dev/null 2>&1; then
+  pass
+else
+  fail "ocr-lint-rules 幂等重跑退出 0"
+fi
+# 沙箱全局层实弹探针：HOME 沙箱部署后 ocr rules check 经 ~/.opencodereview/rule.json 命中种子规则
+if command -v ocr >/dev/null 2>&1; then
+  gout="$(cd "$REPO" && HOME="$SBX6" ocr rules check install.sh 2>/dev/null)"
+  if printf '%s\n' "$gout" | grep -q 'Source: Global' && printf '%s\n' "$gout" | grep -qF 'shell 纪律'; then
+    pass
+  else
+    fail "ocr-lint-rules 沙箱全局层命中种子规则: $(printf '%s' "$gout" | head -3)"
+  fi
+else
+  echo "skip: ocr-lint-rules 全局层实弹探针（ocr 不在 PATH）"
+fi
+# 异源守卫：预置异源目标 → 退出 1 且输出含拒绝覆盖（§1/4/5/7 同款第三查）
+rm -f "$SBX6/.opencodereview/rule.json"
+echo foreign > "$SBX6/.opencodereview/rule.json"
+out="$(HOME="$SBX6" bash "$REPO/install.sh" ocr-lint-rules 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '拒绝覆盖'; then
+  pass
+else
+  fail "ocr-lint-rules 异源目标拒绝覆盖 (rc=$rc)"
 fi
 
 echo "passed=$passed failed=$failed"

@@ -1,0 +1,7 @@
+{
+  "rules": [
+    {"path": "**/*.{sh,bash}", "rule": "shell 纪律（可机查 lint）：shellcheck -x -S warning 零告警；函数内新增变量一律 local；变量展开默认加双引号；禁吞错掩根因（set -e 下空 `|| true` 与重定向丢弃 stderr 须给出行内理由）。", "merge_system_rule": true},
+    {"path": "**/*.py", "rule": "python 纪律（可机查 lint）：ruff 零告警、mypy 干净；禁裸 except 与判空掩非预期值——必须追溯根因而非静默兜底；新增第三方依赖须先论证标准库与既有依赖不胜任。", "merge_system_rule": true},
+    {"path": "**/*.{ts,mts,cts}", "rule": "TypeScript 纪律（可机查 lint）：禁静默吞异常（catch 空体或仅注释须给出行内理由）；不新增 npm 依赖——标准库与既有依赖不胜任才允许；导出面最小化（不对外暴露内部实现）。", "merge_system_rule": true}
+  ]
+}

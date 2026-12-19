@@ -22,6 +22,7 @@ cd coding-gates
 ./install.sh goal-gate     # 部署 1 个 symlink
 ./install.sh recall-check  # 部署 1 个 symlink
 ./install.sh syntax-check  # 部署 1 个 symlink
+./install.sh ocr-lint-rules  # 部署 1 个 symlink（ocr 全局评审规则）
 ```
 
 无参/错参打印 usage 退出非零。守卫纪律：目标已存在且 `readlink -f` 后不指向本仓时，打印「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」并退出 1——绝不覆盖你已有的工具；指向本仓或不存在的目标则幂等建链。装完重启 opencode（或重载插件）生效。
@@ -49,6 +50,8 @@ cd coding-gates
 
 C/C++ 降噪：仅含 `error:` 的行参与裁定；裁定行全部命中缺文件指纹（`No such file or directory`／`file not found`／`no input files`）即静默跳过，任一其余 `error:` 行照常 FAIL——宽松指纹兼吞写后即删竞态。三条边界：`.h`/`.hpp` 不裁决（头文件无独立编译上下文）；host 编译器默认 `-std` 即上限——C++17+ 特性在老 g++ 机器可能假 FAIL，本闸刻意不钉 `-std`；`bun build --no-bundle` 不解析 import，缺模块零误报。`node --check` 刻意只管 JS（对合法 TypeScript 一律拒绝）。
 
+**ocr-lint-rules——ocr 全局评审规则。** 把 `ocr-lint-rules/rule.json` 以 symlink 部署到 `~/.opencodereview/rule.json`——[OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) `ocr` CLI 的评审规则全局层——编辑仓内文件即时生效、无需重装（持续补充机制）。规则发现层级：custom `--rule` > 项目 `.opencodereview/rule.json` > 全局 `~/.opencodereview/rule.json` > 系统内置；每条规则把 doublestar glob（`**`、`{a,b}` 花括号）映射到一条评审指南，`merge_system_rule: true` 与命中的系统规则叠加而非替换（种子全部 `true`，保留系统内置的正确性/安全/性能维度）。种子规则只覆盖代码路径（`.sh`/`.bash`、`.py`、`.ts`/`.mts`/`.cts`），聚焦可机查 lint 纪律；验证命令 `ocr rules check <文件>`，自检入口 `bash tests/ocr-lint-rules-selftest.sh`。
+
 ## 部署落点
 
 | 闸 | symlink | 仓内源 |
@@ -61,6 +64,7 @@ C/C++ 降噪：仅含 `error:` 的行参与裁定；裁定行全部命中缺文�
 | goal-gate | `~/.config/opencode/skills/goal-gate` | `goal-gate/opencode` |
 | recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
 | syntax-check | `~/.config/opencode/plugins/syntax-check.ts` | `syntax-check/syntax-check.ts` |
+| ocr-lint-rules | `~/.opencodereview/rule.json` | `ocr-lint-rules/rule.json` |
 
 hooks 不部署：review-loop 插件自配 `core.hooksPath` 指向其工件根——2026-11-08 提取后工件根就在本仓内解析（`review-loop/hooks`，与插件同级）。遗留的 `review-loop/install.sh`（enroll/unenroll/audit 辅助器）如今同样从本仓取源。
 
@@ -70,7 +74,7 @@ hooks 不部署：review-loop 插件自配 `core.hooksPath` 指向其工件根�
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 25 项：各目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1、python3/bun 依赖探测缺时仅提示（其中两项在工具本体缺席时条件跳过）。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
+沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 30 项：各目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1、python3/bun 依赖探测缺时仅提示、部署的 ocr 评审规则在沙箱 `HOME` 下可解析（其中四项在 `python3`/`bun`/`ocr` 本体缺席时条件跳过）。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
 
 ## 配置
 
@@ -94,7 +98,7 @@ bash -n install.sh && bash tests/install_sandbox.sh
 
 **怎么更新？** `git pull` 后重跑 `./install.sh <目标>`——部署就是指向本仓的 symlink，pull 即生效；安装器只刷新链接（幂等）。
 
-**怎么卸载？** 删掉上表八个 symlink（可选：对 `core.hooksPath` 指向本仓的仓执行 `git config --unset core.hooksPath`，并删 `.review-loop/` 标记）。或设两个 `*_OFF` 开关软禁用。
+**怎么卸载？** 删掉上表九个 symlink（可选：对 `core.hooksPath` 指向本仓的仓执行 `git config --unset core.hooksPath`，并删 `.review-loop/` 标记）。或设两个 `*_OFF` 开关软禁用。
 
 **还依赖 dotfiles 吗？** 不依赖。2026-11-08 提取后工件根在本仓内自定位；`~/.dotfiles` 回退仅为旧 dotfiles 布局保留。
 

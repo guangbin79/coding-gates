@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# install.sh — coding-gates 开发闸安装器：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate
-# 十一目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin。
+# install.sh — coding-gates 开发闸安装器：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules
+# 十二目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin；ocr-lint-rules 另部署评审规则进 ~/.opencodereview。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate" >&2
+  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules" >&2
   exit 1
 }
 
@@ -84,6 +84,18 @@ ocr_version_hint() {
   # CLI 在位但上游插件缺位：ocr_review 同样不会注册——共用判定补齐提示面
   ocr_plugin_present || plugin="——注意：上游 open-code-review.ts 缺位，ocr_review 工具不会注册，闸将空转 no-op（安装指引见 review-loop 分支提示）"
   echo "提示：ocr-queue-gate 部署完成——ocr version: ${v:-采样失败}${plugin}（排队闸依赖 ocr_review 工具在位；工具名消失＝闸自动 no-op）" >&2
+}
+
+# ocr_rules_hint：ocr-lint-rules 部署后提示（照 ocr_version_hint 形态，仅提示不阻断）——
+# 补充方法＋验证命令；ocr CLI 缺位时一行预警（规则暂不生效，装 ocr 后自动生效）。
+ocr_rules_hint() {
+  if ! command -v ocr >/dev/null 2>&1; then
+    echo "提示：ocr CLI 不在 PATH——评审规则已部署但暂不生效，装 ocr 后自动生效" >&2
+    return 0
+  fi
+  cat >&2 <<EOF
+提示：ocr-lint-rules 部署完成——评审规则经 ~/.opencodereview/rule.json 全局层生效（编辑 $REPO/ocr-lint-rules/rule.json 即时生效，无需重装）；单文件验证：ocr rules check <文件>
+EOF
 }
 
 # probe <tool>：PATH 首个命中须可执行才算在——command -v 会静默跳过非可执行占位（假 binary 隔离失效），
@@ -194,6 +206,10 @@ case "$1" in
     link "$PLUGINS/zz-ocr-queue-gate.ts" "$REPO/ocr-queue-gate/ocr-queue-gate.ts"
     compat_baseline
     ocr_version_hint
+    ;;
+  ocr-lint-rules)
+    link "$HOME/.opencodereview/rule.json" "$REPO/ocr-lint-rules/rule.json"
+    ocr_rules_hint
     ;;
   *) usage ;;
 esac
