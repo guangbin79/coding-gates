@@ -728,12 +728,18 @@ export default {
         delegators.add(event.sessionID); // 委派观察：父会话派生子代理改代码（e2e ocr#9）
         capFifo(delegators); // T5③ FIFO 上限
       }
-      if (tool !== "edit" && tool !== "write") return;
+      if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return; // Req: BEDIT1
       if (!event?.sessionID) return;
       const a = event?.input && typeof event.input === "object" ? event.input : {};
+      // batch_edit（Req: BEDIT1）：无合法顶层路径键，只信 edits 扫描（防诱饵键短路，评审 F1），
+      // 取首条路径记资格/账本（多条批量按一批计——逐条入 editPaths 留待需要再扩）
       const p =
-        ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) ||
-        argPath(a, 0);
+        tool === "batch_edit" && Array.isArray(a.edits)
+          ? String(
+              a.edits.map((e) => (e && typeof e === "object" ? e.path : "")).find((v) => typeof v === "string" && v) || "",
+            )
+          : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) ||
+            argPath(a, 0);
       if (!p) return;
       if (isOmoPath(p)) return;
       const absp = p.startsWith("/") ? p : resolve(p); // v2.0.32 drift: edit/write may pass cwd-relative path (e2e S10 实证)——server cwd 解析（standalone=TUI cwd）

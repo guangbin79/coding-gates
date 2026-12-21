@@ -124,15 +124,26 @@ export default {
       let block = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
-        if (tool !== "edit" && tool !== "write") return;
+        if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return;
         const id = event?.sessionID;
         if (!id) return;
         if (passedSessions.has(id)) return;
         // V2: args ride on event.input directly — no callID→ToolPart recovery
         const a = event?.input && typeof event.input === "object" ? event.input : {};
+        // batch_edit（Req: BEDIT1, 2026-12-21 接入）：无合法顶层路径键，只信 edits 扫描
+        // （防诱饵顶层键短路遮蔽，评审 F1）；取首个非豁免路径——防豁免首条（如门记录
+        // 文件）遮蔽同批受门条目；全豁免时取首条让其自然豁免
         const p =
-          ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) ||
-          argPath(a, 0);
+          tool === "batch_edit" && Array.isArray(a.edits)
+            ? a.edits
+                .map((e) => (e && typeof e === "object" ? e.path : ""))
+                .find((v) => typeof v === "string" && v && !isExemptPath(v)) ||
+              a.edits
+                .map((e) => (e && typeof e === "object" ? e.path : ""))
+                .find((v) => typeof v === "string" && v) ||
+              ""
+            : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) ||
+              argPath(a, 0);
         if (!p || isExemptPath(p)) return;
         const s = await ctx.session.get({ sessionID: id }); // V2：直接返回 SessionInfo（无 .data 包装）
         if (s?.parentID) return; // delegated subagents inherit the parent's gate

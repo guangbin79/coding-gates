@@ -154,7 +154,7 @@ export default {
     // 路径形态不校验——settle 是收尾动作，宽资格无害（规划者/子会话在下游门拦）。
     ctx.tool.hook("execute.after", (event) => {
       const tool = String(event?.tool || "").toLowerCase();
-      if (tool !== "edit" && tool !== "write") return;
+      if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return; // Req: BEDIT1：批量编辑同记资格
       if (!event?.sessionID) return;
       productEdits.add(event.sessionID);
       capFifo(productEdits);

@@ -67,10 +67,19 @@ export default {
       let block = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
-        if (tool !== "edit" && tool !== "write") return;
+        if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return;
         const a = event?.input && typeof event.input === "object" ? event.input : {};
+        // batch_edit（Req: BEDIT1, 2026-12-21 接入）：无合法顶层路径键，只信 edits 扫描
+        // （防诱饵顶层键短路遮蔽，评审 F1）；任一条命中生成物即拦（取首条命中），
+        // 全未命中 → 空串放行，fail-open 方向不变
         const p =
-          ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || "";
+          tool === "batch_edit" && Array.isArray(a.edits)
+            ? String(
+                a.edits
+                  .map((e) => (e && typeof e === "object" ? e.path : ""))
+                  .find((v) => typeof v === "string" && v && generatedWhy(v, foldPath(v))) || "",
+              )
+            : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || "";
         if (!p) return;
         const why = generatedWhy(p, foldPath(p));
         if (!why) return;

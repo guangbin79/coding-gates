@@ -68,10 +68,21 @@ export default {
     ctx.tool.hook("execute.after", async (event) => {
       try {
         const tool = String(event?.tool || "").toLowerCase();
-        if (tool !== "edit" && tool !== "write") return;
+        if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return; // Req: BEDIT1
         if (!event?.sessionID) return;
         const a = event?.input && typeof event.input === "object" ? event.input : {};
-        const p = ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || "";
+        // batch_edit（Req: BEDIT1）：无合法顶层路径键，只信 edits 扫描（防诱饵键短路，评审 F1），
+        // 取首个 AGENTS(.global).md 命中；多文件命中逐一 lint 留待需要再扩
+        const p =
+          tool === "batch_edit" && Array.isArray(a.edits)
+            ? String(
+                a.edits
+                  .map((e) => (e && typeof e === "object" ? e.path : ""))
+                  .find(
+                    (v) => typeof v === "string" && v && /^AGENTS(\.global)?\.md$/.test(basename(String(v))),
+                  ) || "",
+              )
+            : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || "";
         if (!p || !/^AGENTS(\.global)?\.md$/.test(basename(String(p)))) return;
         const absp = p.startsWith("/") ? p : resolve(String(p)); // cwd-relative（v2.0.32 drift，review-loop S10 同款）
         dbg(`lint target ${absp} sid=${event.sessionID}`);

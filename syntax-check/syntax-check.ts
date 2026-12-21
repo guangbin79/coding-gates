@@ -199,10 +199,21 @@ export default {
         // 异步 handler 全身容错（兄弟同款纪律）：payload drift 只允许静默跳过
         if (event?.status !== "completed") return
         const tool = String(event?.tool || "")
-        if (tool !== "write" && tool !== "edit") return
-        let file = String(event?.input?.filePath || event?.input?.path || "") // v2.5.1 write=args.path
+        if (tool !== "write" && tool !== "edit" && tool !== "batch_edit") return // Req: BEDIT1
+        const a = event?.input && typeof event.input === "object" ? event.input : {}
+        const EXT = /\.(sh|py|mjs|cjs|ts|mts|cts|c|cpp|cc|cxx)$/i
+        // batch_edit（Req: BEDIT1）：无合法顶层路径键，取首个命中扩展名的 edits 路径
+        // （防诱饵键短路，评审 F1；多条同批逐一检查留待需要再扩）
+        let file =
+          tool === "batch_edit" && Array.isArray(a.edits)
+            ? String(
+                a.edits
+                  .map((e) => (e && typeof e === "object" ? e.path : ""))
+                  .find((v) => typeof v === "string" && v && EXT.test(v)) || "",
+              )
+            : String(a.filePath || a.path || "") // v2.5.1 write=args.path
         if (!file) return
-        if (!/\.(sh|py|mjs|cjs|ts|mts|cts|c|cpp|cc|cxx)$/i.test(file)) return // 先筛扩展名（.h/.hpp 不裁决）：resolve 不改 basename，非目标文件零 session 查询
+        if (!EXT.test(file)) return // 先筛扩展名（.h/.hpp 不裁决）：resolve 不改 basename，非目标文件零 session 查询
         if (!file.startsWith("/")) {
           // 相对路径按会话工作区根解析（server cwd 可能≠工作区根）；兜底链 session.location.directory → session.directory → process.cwd()，同 git-guard.ts
           let root = ""
