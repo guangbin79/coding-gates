@@ -159,6 +159,15 @@ ok(pRow.applied === 1 && pRow.appliedTotal === 2 && pRow.partial === true, "A15 
 await hooks["execute.after"]({ tool: "batch_edit", sessionID: "s-obs-x", input: {}, result: { content: "unknown shape" } })
 const xRow = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop())
 ok(xRow.applied === null, "A15b 未解析报文记 null")
+// A16 v2 真 shape：content 为块数组（[{type:"text",text:"..."}]），取首 text 块解析
+await hooks["execute.after"]({
+  tool: "batch_edit",
+  sessionID: "s-obs-arr",
+  input: { edits: [{ path: "/w/a.ts" }, { path: "/w/b.ts" }, { path: "/w/c.ts" }] },
+  result: { content: [{ type: "text", text: "applied 3/3" }] },
+})
+const aRow = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop())
+ok(aRow.applied === 3 && aRow.appliedTotal === 3 && aRow.partial === false, "A16 数组形态解析")
 // LOG_OFF 只停观测不停工具
 process.env.BATCH_EDIT_LOG_OFF = "1"
 const hooks2 = {}

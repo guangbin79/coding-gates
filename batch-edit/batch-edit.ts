@@ -237,7 +237,12 @@ export default {
             .filter((p) => p !== "")
           const resultText = (() => {
             const r = event?.result
-            if (r && typeof r === "object" && typeof r.content === "string") return r.content
+            if (r && typeof r === "object") {
+              if (typeof r.content === "string") return r.content
+              // v2 真 shape：content 为块数组 [{type:"text",text:"..."}]，取首 text 块
+              const b = Array.isArray(r.content) ? r.content.find((c) => c?.type === "text" && typeof c.text === "string") : undefined
+              return b ? b.text : ""
+            }
             return typeof r === "string" ? r : ""
           })()
           // 报文锚定解析：明细行（writeErrs abs 路径，模型可控）可能偶含 "applied N/M"，故双正则都锚字符串头
