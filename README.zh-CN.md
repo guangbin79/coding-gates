@@ -65,6 +65,8 @@ C/C++ 降噪：仅含 `error:` 的行参与裁定；裁定行全部命中缺文�
 | recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
 | syntax-check | `~/.config/opencode/plugins/syntax-check.ts` | `syntax-check/syntax-check.ts` |
 | ocr-lint-rules | `~/.opencodereview/rule.json` | `ocr-lint-rules/rule.json` |
+| batch-edit | `~/.config/opencode/plugins/batch-edit.ts` | `batch-edit/batch-edit.ts` |
+| config-restart-nudge | `~/.config/opencode/plugins/config-restart-nudge.ts` | `config-restart-nudge/config-restart-nudge.ts` |
 
 hooks 不部署：review-loop 插件自配 `core.hooksPath` 指向其工件根——2026-11-08 提取后工件根就在本仓内解析（`review-loop/hooks`，与插件同级）。遗留的 `review-loop/install.sh`（enroll/unenroll/audit 辅助器）如今同样从本仓取源。
 
