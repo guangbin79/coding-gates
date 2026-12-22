@@ -3,12 +3,12 @@
 ## 调用是否成功
 成功。code mode 中经 `search` 检索确认 `tools.batch_edit` 目录可见后，单次调用传入 `edits` 三条完成三文件同时编辑。
 
-## 返回 applied 原文
+## 返回 applied 原文（路径已同步本仓新落点，原文见 dotfiles 源）
 ```
 applied 3/3
-[0] .agent/opencode/plugins/batch-edit-live3/t1.txt:1
-[1] .agent/opencode/plugins/batch-edit-live3/t2.txt:1
-[2] .agent/opencode/plugins/batch-edit-live3/t3.txt:1
+[0] batch-edit/batch-edit-live3/t1.txt:1
+[1] batch-edit/batch-edit-live3/t2.txt:1
+[2] batch-edit/batch-edit-live3/t3.txt:1
 ```
 
 ## 对比说明
