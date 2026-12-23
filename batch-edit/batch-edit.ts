@@ -28,7 +28,7 @@
 // Kill switch: BATCH_EDIT_OFF=1 → 不注册（插件惰性）。
 // 测试缝：BATCH_EDIT_ROOT 覆盖 workspace 根（e2e 注入 tmp 根）；直接 import 本文件 +
 //   假 ctx {tool:{transform}} 捕获工具定义调用 execute，无需 opencode 运行时。
-//   同仓冒烟 batch-edit.test.ts（bun 运行，2026-12-21 全绿 21 断言）；守卫联动 test-guards.ts
+//   同仓冒烟 batch-edit.test.ts（bun 运行，全绿，断言数随 A 系列增长）；守卫联动 test-guards.ts
 //   （2026-12-21 全绿 10 断言，六守卫补丁验收，存 /tmp/opencode/batch-edit/）。
 
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
@@ -222,6 +222,26 @@ export default {
     // 控制字符压平（F49 S-2 先例：模型可控字段恰一行不可伪造）。fail-open：日志失败静默吞，绝不影响工具返回。
     // 落点 ${XDG_STATE_HOME:-~/.local/state}/opencode/batch-edit/log.jsonl。
     // Kill switch: BATCH_EDIT_LOG_OFF=1 → 不注册观测 hook（BATCH_EDIT_OFF=1 时整体不注册）。
+    // reason 归桶：报文→机械可统计枚举（优先级自上而下）；明细行取首条，成功行 path:N（:数字 结尾）不算明细
+    const reasonOf = (raw, editList) => {
+      // 明细行内嵌模型可控 path（runBatch 原样拼接）：换行 path 先以输入真值折单行（files 字段同款消毒），防拆行伪造/掩蔽明细
+      let t = raw
+      for (const e of Array.isArray(editList) ? editList : []) if (typeof e?.path === "string" && /[\r\n]/.test(e.path)) t = t.split(e.path).join(e.path.replace(/[^\x20-\x7e]/g, "?"))
+      if (/^error: write phase partial /.test(t)) return "write_partial"
+      const dl = t.split("\n").find((l) => /^\[\d+\] /.test(l) && !/:\d+$/.test(l))
+      if (!dl) return /^error: edits must be a non-empty array/.test(t) ? "empty_edits" : /^error: too many edits/.test(t) ? "too_many" : /^applied \d+\/\d+/.test(t) ? "ok" : "unparsed"
+      const r = dl.replace(/^\[\d+\] /, "").replace(/^.*?: /, "")
+      if (/matched \d+ times/.test(r)) return "ambiguous"
+      if (r === "oldString not found") return "not_found"
+      if (r === "file not found") return "file_not_found"
+      if (/^read failed/.test(r)) return "read_failed"
+      if (r.includes("exceeds")) return "too_large"
+      if (r.includes("resolves outside workspace")) return "symlink_escape"
+      if (r.includes("escapes workspace")) return "escapes"
+      if (/^edit must be/.test(r)) return "bad_shape"
+      if (r === "missing path") return "missing_path"
+      return "other"
+    }
     if (
       process.env.BATCH_EDIT_LOG_OFF !== "1" &&
       typeof ctx?.tool?.hook === "function"
@@ -257,6 +277,7 @@ export default {
             applied: m ? Number(m[1]) : null, // null＝报文未解析（shape 漂移可从日志发现，区别于真实 0）
             appliedTotal: m ? Number(m[2]) : null, // 报文分母：非 partial＝编辑总数；partial＝待写文件数（partial 行可还原 N/M）
             partial: /^error: write phase partial /.test(resultText), // 锚字符串头：明细行（模型可控路径）防误 flag
+            reason: reasonOf(resultText, edits),
             files,
           }
           const stateDir =

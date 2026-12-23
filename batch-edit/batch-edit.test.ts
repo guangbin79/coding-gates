@@ -168,6 +168,31 @@ await hooks["execute.after"]({
 })
 const aRow = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop())
 ok(aRow.applied === 3 && aRow.appliedTotal === 3 && aRow.partial === false, "A16 数组形态解析")
+// A17 reason 归桶（清单 B–G＋全桶；成功行 path:N 不误配为明细）
+const cases = [
+  ["applied 1/1\n[0] f.ts:12", "ok"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: oldString matched 3 times (add surrounding context or set replaceAll)", "ambiguous"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: oldString not found", "not_found"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: file not found", "file_not_found"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: read failed (EACCES)", "read_failed"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: file exceeds 1000000 bytes", "too_large"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: resolves outside workspace via symlink", "symlink_escape"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: path escapes workspace", "escapes"],
+  ["applied 0/1 (atomic: nothing written)\n[0] edit must be an object", "bad_shape"],
+  ["applied 0/1 (atomic: nothing written)\n[0] missing path", "missing_path"],
+  ["applied 0/1 (atomic: nothing written)\n[0] f.ts: novel failure mode", "other"],
+  ["error: write phase partial — 1/2 files written\n/abs/w.ts: write failed (EACCES)", "write_partial"],
+  ["error: edits must be a non-empty array", "empty_edits"],
+  ["error: too many edits (101 > 100); split the batch", "too_many"],
+  ["unknown shape", "unparsed"],
+]
+for (const [t, w] of cases) {
+  await hooks["execute.after"]({ tool: "batch_edit", sessionID: "s17", input: {}, result: { content: t } })
+  ok(JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop()).reason === w, `A17 ${w}`)
+}
+// R1 回归（B 册 F1）：明细行内嵌换行 path 以输入真值折单行，归桶不串
+await hooks["execute.after"]({ tool: "batch_edit", sessionID: "s17", input: { edits: [{ path: "a\nb" }] }, result: { content: "applied 0/1 (atomic: nothing written)\n[0] a\nb: file not found" } })
+ok(JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop()).reason === "file_not_found", "A17 多行 path 折单行")
 // LOG_OFF 只停观测不停工具
 process.env.BATCH_EDIT_LOG_OFF = "1"
 const hooks2 = {}

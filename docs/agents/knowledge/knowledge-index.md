@@ -3,3 +3,4 @@
 - [install.sh 变更纪律](modules/install-sh.md) — 提示输出改动须过 tests/install_sandbox.sh 全量自测；指引过滤用 [[ ]] 链勿用 case；内建 echo＋||true 守恒 0 契约
 - [syntax-check 裁决器选型纪律](modules/syntax-check.md) — node --check 禁入 TS 层；tsc 臂证伪不出；C 降噪仅 "error:" 行裁定＋双口径指纹；夹具顺序与 host std 敏感；好夹具误 FAIL 即停手
 - [ocr-lint-rules 规则机制纪律](modules/ocr-lint-rules.md) — 层级首条命中＋项目层遮蔽全局；schema 写错静默回退内置（判层信号）；merge_system_rule 种子必须 true；仓库持文件 symlink 全局层＝持续补充
+- [batch-edit 审计与归桶纪律](modules/batch-edit.md) — 内嵌模型可控 path 以输入真值折单行（全局 fold 毁合法行分隔）；成功/失败明细行靠「冒号后有无空格」区分；归桶输出封闭枚举
