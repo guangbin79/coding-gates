@@ -11,6 +11,13 @@
 //   树与主干 HEAD 树一致（git diff --quiet，对 squash 鲁棒）→ 自动 remove --force +
 //   branch -D（树一致才 -D，零内容丢失）；否则 nudge 催办（30min 冷却）。注册时
 //   worktree 尚未创建 → pendingCreation 10min 宽限。
+//   ⑤主仓直改兜底闸（v2.6，2026-12-23）：edit/write/batch_edit＋git commit 面按机械谓词拦
+//   主仓直改——worktree 零容忍（AGENTS.md 2026-12-23 行）的第二反射腿，与 agora 直改闸互备。
+//   谓词：被触及仓未提交变更集＝tracked numstat＋untracked porcelain 整集（既有脏账保守计入），
+//   ≤1 文件且 ≤20 行＝Trivial 放行；commit 面只看 staged（空 staged＝Trivial——case f 兼容前提）。
+//   worktree env 钉死判定：git-dir 含 /.git/worktrees/ 或 git-dir≠git-common-dir 恒放行；
+//   unborn HEAD 退化为全按 porcelain 计不抛错。已知盲区（挂账）：Code Mode execute 内联工具
+//   调用是否触发 execute.before 未实证——按家规 fail-open 不设防，事故驱动升级。
 // 规则源：AGENTS.md「Git Worktree 铁律」+ Work 仓「Git 与语言」。
 // Pattern copied from settle-auto.ts / review-loop-trigger.ts（空闲门＋代跑 CLI）。
 //
@@ -23,17 +30,20 @@
 //   （nudge 兜底，不误删）；
 // - 命令文本启发式：引号字面量含违规形态会误拦（fail-close，2026-12-09 sed 实证），
 //   子壳/别名封装可绕过（fail-open）——升级条件：实际事故。
+// - ⑤闸挂账（终闸 B/C 册 2026-12-23）：bash 面非 commit 文件写入（echo/cat >）旁路本闸；
+//   edit 触及路径 symlink 借道 worktree、噪声段 `..` 穿越、--git-dir 形态锚不识别——未设防
 // - add 闸 fail-open 面：commit -a 隐式暂存、目录级 add、子壳/空格引号/pathspec 魔法——
 //   升级条件：实际漏拦事故。仓子目录 cwd 漂移已收敛（v2.4 cd 前缀静态锚，ag-276e7d）；
 //   子壳内 cd/变量 cd 仍盲，经 anchor-miss/anchor-fallback dbg 可观测。
 //
 // Kill switch: GIT_GUARD_OFF=1 → setup 注册零 hook（插件惰性）。
+// GIT_GUARD_WT_GATE_OFF=1 → ⑤ 主仓直改兜底闸零拦截（独立开关服务级生效，其余腿不受影响）。
 // GIT_GUARD_DEBUG=1 → 评估行落 <TMPDIR||/tmp>/opencode/git-guard/guard-debug.log。
 // GIT_GUARD_IDLE_MIN_S（默认 10）、GIT_GUARD_NUDGE_COOLDOWN_S（默认 1800）为 e2e 缝。
 
 import { execFile } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 
 const capFifo = (c, max = 1024) => {
   if (c.size > max) c.delete(c.keys().next().value)
@@ -302,6 +312,156 @@ export default {
       return "";
     };
 
+    // ---- ⑤ 主仓直改兜底闸：edit/write/batch_edit＋git commit 面（worktree 零容忍第二反射腿）----
+    const WT_GATE_OFF = process.env.GIT_GUARD_WT_GATE_OFF === "1";
+    const WTG_TRIVIAL = (d) => d.files <= 1 && d.lines <= 20;
+    const WTG_DENY = (files, lines, staged) =>
+      `[git-guard] 主仓直改兜底闸：worktree 零容忍——除 Trivial（≤1 文件且 ≤20 行）外，所有修改必须先按铁律建 worktree 再动手。` +
+      `${staged ? "staged 变更集" : "本仓按全仓脏集判定"}：${files} 文件 / ${lines} 行${staged ? "" : "（含仓内既有脏账，保守有意计入 agent 判定）"}，超限即拦。` +
+      `worktree 命名公式 ../\${REPO}__wt-\${TYPE}-\${BRIEF}__\${MMDDHHMM}[-4位随机]，签出在仓库同级父目录、路径禁斜杠；线性历史铁律：git merge 须 --ff-only/--squash、git pull 须 --rebase/-r 或 --ff-only。拦截即教学：先建 worktree，在 worktree 内完成改动再合入。` +
+      `豁免：GIT_GUARD_WT_GATE_OFF=1 仅服务级生效（opencode serve 进程 env 设该值并重启服务；只关本腿，其余 git 闸仍在）。`;
+    // worktree env：钉死主判＝git-dir 含 /.git/worktrees/；兜底＝git-dir≠git-common-dir
+    //（bare/--separate-git-dir 布局 git-dir 不含字面 /.git/worktrees/，B 册 F3）
+    const isWorktreeEnv = async (root) => {
+      const gd = await gitQuiet(["-C", root, "rev-parse", "--git-dir"]);
+      if (gd === null) return false;
+      if (gd.includes("/.git/worktrees/")) return true;
+      const cd = await gitQuiet(["-C", root, "rev-parse", "--git-common-dir"]);
+      return cd !== null && resolve(root, cd.trim()) !== resolve(root, gd.trim()); // 归一后比较，防相对/绝对形态误判
+    };
+    // untracked 新文件行数（内容行口径与 numstat 同形——数换行符无尾换行差一行，B 册 F4；
+    // >8MB 不整读按超限计，markerHits 同款短路）
+    const untrackedLines = (abs) => {
+      try {
+        if (statSync(abs).size > 8_388_608) return 1_000_000;
+        const txt = readFileSync(abs, "utf8");
+        if (!txt) return 0;
+        const n = txt.split(/\r?\n/).length;
+        return txt.endsWith("\n") ? n - 1 : n;
+      } catch {
+        return 0; // 读不到（竞态/已删）：不计行，file 计数已含
+      }
+    };
+    const numstatFold = (l) => {
+      const seg = l.split("\t");
+      if (!l.trim() || seg.length < 3) return null;
+      return {
+        path: porcelainPath(`?? ${seg[2]}`), // 复用 quotepath 脱引号归一（porcelain 同形前缀）
+        add: seg[0] === "-" ? 0 : Number.parseInt(seg[0], 10) || 0,
+        del: seg[1] === "-" ? 0 : Number.parseInt(seg[1], 10) || 0,
+      };
+    };
+    // numstat 折叠求和（dirtySet/stagedSet 共用，防两处漂移）；git 失败 → null
+    const numstatSum = async (root, ref) => {
+      let files = 0, lines = 0;
+      const num = await gitQuiet(["-C", root, "-c", "core.quotepath=false", "diff", "--numstat", ref]);
+      if (num === null) return null;
+      for (const l of num.split("\n")) {
+        const e = numstatFold(l);
+        if (!e || isNoisePath(e.path)) continue;
+        files++; lines += e.add + e.del;
+      }
+      return { files, lines };
+    };
+    // 全仓脏集：tracked numstat（vs HEAD 含 staged）＋untracked porcelain 整集；unborn
+    // HEAD 退化为全按 porcelain 计不抛错；status 失联 → null（调用方 fail-open）
+    const dirtySet = async (root) => {
+      let files = 0, lines = 0;
+      const tracked = await numstatSum(root, "HEAD");
+      if (tracked !== null) {
+        files += tracked.files; lines += tracked.lines;
+      }
+      const st = await gitQuiet(["-C", root, "-c", "core.quotepath=false", "status", "--porcelain", "-uall"]);
+      if (st === null) return null;
+      const unborn = tracked === null;
+      for (const l of st.split("\n")) {
+        if (!l.trim()) continue;
+        const p = porcelainPath(l);
+        if (isNoisePath(p)) continue;
+        if (unborn || l.startsWith("?? ")) { // 正常仓只补 "??"（tracked 已在 numstat）；unborn 全计
+          files++;
+          lines += untrackedLines(resolve(root, p));
+        }
+      }
+      return { files, lines };
+    };
+    // 触及路径提取（req-gate 同形）：edit/write 顶层 filePath/file_path/path；batch_edit 逐 edits[].path
+    const touchedPathsOf = (a, tool) =>
+      tool === "batch_edit" && Array.isArray(a?.edits)
+        ? a.edits.flatMap((e) => (e && typeof e === "object" && typeof e.path === "string" && e.path ? [e.path] : []))
+        : ["filePath", "file_path", "path"].map((k) => a?.[k]).filter((v) => typeof v === "string" && v);
+    // 触及面噪声判定：绝对/相对同判（isNoisePath 只认相对前缀——janitor 口径零改动）
+    const isNoiseTouched = (p) => /(^|\/)\.(review-loop|agent-experiences)(\/|$)/.test(String(p).replace(/\\/g, "/"));
+    const repoRootOf = async (dir, cache) => {
+      if (cache.has(dir)) return cache.get(dir);
+      const r = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
+      const root = r === null ? "" : r.trim();
+      cache.set(dir, root);
+      return root;
+    };
+    const checkEditGate = async (event, tool) => {
+      const a = event?.input && typeof event.input === "object" ? event.input : {};
+      const touched = touchedPathsOf(a, tool).filter((p) => !isNoiseTouched(p));
+      if (!touched.length) return ""; // 纯自噪声路径放行（janitor 同口径）
+      const sess = await sessDirOf(event?.sessionID || "");
+      const cache = new Map();
+      const roots = new Set();
+      for (const p of touched) {
+        let abs = "";
+        if (p.startsWith("/")) abs = p;
+        else if (sess) abs = resolve(sess, p);
+        if (!abs) continue; // 相对路径且会话目录缺席：锚不存，fail-open
+        const root = await repoRootOf(dirname(abs), cache);
+        if (root) roots.add(root);
+      }
+      for (const root of roots) { // batch_edit 多仓逐判，任一仓超限即拦
+        if (await isWorktreeEnv(root)) continue; // worktree env 恒放行
+        const d = await dirtySet(root);
+        if (d === null) continue; // 评估异常 fail-open
+        if (WTG_TRIVIAL(d)) continue;
+        return WTG_DENY(d.files, d.lines, false);
+      }
+      return "";
+    };
+    // cd 静态锚扫描（⑤ commit 面消费；既有 add 闸锚链同形但任务边界禁改——漂移风险挂账）
+    const cdAnchorOf = (cmd) => {
+      let cwd = "";
+      for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
+        const t = frag.trim();
+        if (!t || !/^cd(\s|$)/.test(t)) continue;
+        const d = cdTargetOf(t);
+        if (d !== null) cwd = d.startsWith("/") || !cwd ? d : resolve(cwd, d);
+      }
+      return cwd;
+    };
+    // commit 面：锚优先级＝-C 目标 > cd 静态锚 > 会话目录；one-shot 退按全仓脏集；空 staged＝Trivial
+    const checkCommitFace = async (cmd, sid, oneShot) => {
+      const cwd = cdAnchorOf(cmd);
+      const gc = gitCOf(cmd);
+      const sess = await sessDirOf(sid);
+      let dir = "";
+      if (gc) {
+        const g = gc === "~" ? HOME_DIR : gc.startsWith("~/") ? HOME_DIR + gc.slice(1) : gc;
+        if (g.startsWith("/")) dir = g;
+        else {
+          const b = cwd.startsWith("/") ? cwd : sess;
+          if (b) dir = resolve(b, g);
+        }
+      } else if (cwd.startsWith("/")) dir = cwd;
+      else dir = cwd && sess ? resolve(sess, cwd) : sess;
+      if (!dir) return "";
+      const root = await repoRootOf(dir, new Map());
+      if (!root || (await isWorktreeEnv(root))) return ""; // 非仓不管；worktree env 恒放行
+      // merge --squash 在途（写 SQUASH_MSG）／冲突合并续提交（MERGE_MSG）：staged＝
+      // sanctioned 整合集（worktree 并主家规流），放行——拆两步提交是自然写法（B 册 F1）
+      const gd = await gitQuiet(["-C", root, "rev-parse", "--git-dir"]);
+      if (gd !== null && (existsSync(resolve(root, gd.trim(), "SQUASH_MSG")) || existsSync(resolve(root, gd.trim(), "MERGE_MSG")))) return "";
+      const d = oneShot ? await dirtySet(root) : await numstatSum(root, "--cached"); // --cached 对 unborn HEAD 即对空树（实测可用）
+      if (d === null) return ""; // 评估异常 fail-open
+      if (WTG_TRIVIAL(d)) return "";
+      return WTG_DENY(d.files, d.lines, !oneShot);
+    };
+
     const evaluateClean = async (id) => {
       try {
         const wts = wtBySid.get(id);
@@ -370,7 +530,88 @@ export default {
 
     // 命令面反射：execute.before 分片（merge/pull/worktree add）＋全命令（commit）＋
     // janitor 注册（门检通过才入册——被拦的 add 不进清理视野）
+    // commit 命令扫描（终闸 A/C 册 F1/F2）：commit 后①非旗标位置 token＝pathspec 直提
+    // ②--all／-a 系旗标（-am/-uia）③--include[=]——皆「执行时才暂存」的 one-shot 形态
+    //（before 快照 staged 必空）。值参吞值：对称引号值跨 token 吞至闭引号（-m 多词消息
+    // 不得误判——case f 兼容前提），全命令 token 走（同 checkCommit 口径）
+    const COMMIT_VALUE_FLAGS = new Set(["-m", "--message", "-F", "--file", "-C", "-c", "--reedit-message", "--author", "--date", "--fixup", "--squash"]);
+    const commitScan = (cmd) => {
+      const toks = String(cmd).trim().split(/\s+/);
+      const ci = toks.indexOf("commit");
+      if (ci === -1) return null;
+      const out = { pathspec: false, oneShotFlag: false };
+      let quote = "", expectVal = false;
+      for (let i = ci + 1; i < toks.length; i++) {
+        const x = toks[i];
+        if (quote) { // 引号值未闭：吞至闭引号 token
+          if (x.endsWith(quote)) quote = "";
+          continue;
+        }
+        if (expectVal) {
+          expectVal = false;
+          if (/^["']/.test(x) && !x.endsWith(x[0])) quote = x[0];
+          continue;
+        }
+        if (x.startsWith("-")) {
+          if (x === "--all" || /^-[a-z]*a[a-z]*$/i.test(x) || x === "--include" || x.startsWith("--include=")) out.oneShotFlag = true;
+          if (COMMIT_VALUE_FLAGS.has(x) || /^-[a-z]*[mCFcS]$/i.test(x) || x === "--include") expectVal = true; // -am/-cm 组合旗标尾值参同吞
+          continue;
+        }
+        out.pathspec = true;
+      }
+      return out;
+    };
+
+    // git 子命令判定（容 -C/--git-dir 全局旗标形态——\bgit\s+commit\b 在彼失配，C 册 F1）
+    const GIT_GLOBAL_VALUE_FLAGS = new Set(["-C", "--git-dir", "--work-tree", "--namespace"]);
+    const isCommitCmd = (t) => {
+      const toks = String(t).trim().split(/\s+/);
+      const gi = toks.indexOf("git");
+      if (gi === -1) return false;
+      let expectVal = false;
+      for (let i = gi + 1; i < toks.length; i++) {
+        const x = toks[i];
+        if (expectVal) { expectVal = false; continue; }
+        if (x.startsWith("-")) {
+          if (GIT_GLOBAL_VALUE_FLAGS.has(x)) expectVal = true;
+          continue;
+        }
+        return x === "commit";
+      }
+      return false;
+    };
+    // git -C 目标提取（C 册 F1）：commit 片段 -C 优先于 cd 锚与会话目录（cdAnchorOf 只认 cd）
+    const gitCOf = (cmd) => {
+      for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
+        const t = frag.trim();
+        if (!/\bgit\s+-C\s+\S/.test(t) || !isCommitCmd(t)) continue;
+        const m = /\bgit\s+-C\s+("([^"]*)"|'([^']*)'|(\S+))/.exec(t);
+        const v = m ? (m[2] ?? m[3] ?? m[4] ?? "") : "";
+        return v;
+      }
+      return "";
+    };
+    const sessDirOf = async (sid) => {
+      const s = sid ? await ctx.session.get({ sessionID: sid }) : null;
+      return s?.location?.directory || s?.directory || "";
+    };
+
     ctx.tool.hook("execute.before", async (event) => {
+      // ---- ⑤ edit/write/batch_edit 面：主仓直改兜底闸——独立段 fail-open，bash 面零触碰
+      const tool0 = String(event?.tool || "").toLowerCase();
+      if (!WT_GATE_OFF && (tool0 === "edit" || tool0 === "write" || tool0 === "batch_edit")) {
+        let eblock = "";
+        try {
+          eblock = await checkEditGate(event, tool0);
+        } catch (e) {
+          logF(`[${new Date().toISOString()}] wt-gate edit-face evaluation failed, fail-open: ${e?.message}`);
+        }
+        if (eblock) {
+          if (debug) logF(`[${new Date().toISOString()}] BLOCK ${tool0}-face`);
+          throw new Error(eblock); // throw 即拦（try 外，同 req-gate/bash 面形态）
+        }
+        return; // edit 面已处置，不落 bash 命令反射
+      }
       let block = "";
       let cmd = "";
       try {
@@ -395,6 +636,21 @@ export default {
           }
         }
         if (!block) block = checkCommit(cmd);
+        // ⑤ commit 面：主仓直改兜底闸按 staged 变更集同谓词判定（真实 CLI/cron 非工具
+        // 调用不经钩子不受影响）；触发判定容 git -C/--git-dir 全局旗标形态（isCommitCmd）
+        if (!block && !WT_GATE_OFF && cmd.split(/\r?\n|&&|\|\||;|\||&/).some(isCommitCmd)) {
+          // 独立 try（edit 面同形）：commit 面异常只放行自身，不得吞掉同命令尚未执行的
+          // add 闸（化石标记咽喉）——B 册 F2
+          try {
+            // one-shot add＋commit / commit -a 系／--include／pathspec 直提：before 快照
+            // staged 必空，退按全仓脏集判定（终闸 A/C 册 F1/F2）
+            const scan = commitScan(cmd);
+            const oneShot = /\bgit\s+add\b/.test(cmd) || (scan ? scan.oneShotFlag || scan.pathspec : false);
+            block = await checkCommitFace(cmd, event?.sessionID ?? "", oneShot);
+          } catch (e) {
+            logF(`[${new Date().toISOString()}] wt-gate commit-face evaluation failed, fail-open: ${e?.message}`);
+          }
+        }
         // git add 咽喉闸：逐含-add 分片检查（await 钩子内，同 janitor 注册纪律）。
         // 目录态线性扫描：cd 片段更新目录态、add 片段消费当前态（即本片段前最后一个
         // cd）；锚解析在 checkAdd；无 sessionID 时静态 cd 锚仍生效（ag-276e7d）
