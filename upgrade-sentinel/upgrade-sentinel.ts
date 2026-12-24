@@ -17,9 +17,7 @@ const currentVersion = () => {
     return r.error || r.status !== 0 || !ver ? "" : ver
   } catch { return "" } // opencode 不可达：fail-open 静默
 }
-
 const reminded = new Set() // 模块级：同进程内每会话只提醒一次（防刷屏）
-
 export default {
   id: "upgrade-sentinel",
   setup(ctx) {
@@ -37,8 +35,9 @@ export default {
       `⚠ opencode 当前版本 ${ver} 与最近回归通过的版本 ${ok} 不一致——升级是兼容性事件` +
       "（历史判例：守卫静默失效）。请在方便时运行聚合回归验证守卫兼容性，全绿后指纹自动更新：" +
       "`bash tests/upgrade-regression.sh`（coding-gates 仓）。纯提醒非拦截。"
+    const controller = new AbortController()
     void (async () => {
-      for await (const event of ctx.event.subscribe({ signal: new AbortController().signal })) {
+      for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
         const sid = event?.data?.sessionID
         if (!sid || reminded.has(sid)) continue
         reminded.add(sid) // 先记账再投递：投递失败也不重试（防骚扰，fail-open）
@@ -49,5 +48,6 @@ export default {
         }
       }
     })().catch(() => {})
+    return () => controller.abort() // 热重载换装：宿主调 cleanup 断开旧订阅（config-restart-nudge 同款，防订阅累积）
   },
 }

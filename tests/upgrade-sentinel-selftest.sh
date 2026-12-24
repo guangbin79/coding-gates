@@ -38,7 +38,6 @@ console.log(JSON.stringify(prompts));
 EOF
 
 run_driver() { env PATH="$SCRATCH/bin:$PATH" UPGRADE_SENTINEL_HOME="$SCRATCH/home" "$@" "$BUN" run "$SCRATCH/driver.ts" 2>&1 | tail -1; }
-
 # A1 版本一致 → 静默
 printf '9.9.9\n' > "$SCRATCH/home/last-ok-version"
 out="$(run_driver)"
@@ -58,7 +57,6 @@ out="$(env -i HOME="$HOME" UPGRADE_SENTINEL_HOME="$SCRATCH/home" "$BUN" run "$SC
 # 附2 kill switch → 惰性（指纹仍不一致）
 out="$(run_driver UPGRADE_SENTINEL_OFF=1)"
 [ "$out" = "[]" ] && ok "附2 UPGRADE_SENTINEL_OFF=1 惰性" || bad "附2 未静默: $out"
-
 # A3 无指纹（首次）→ 静默且插件不写指纹
 rm -f "$SCRATCH/home/last-ok-version"
 out="$(run_driver)"
@@ -74,7 +72,6 @@ cp "$REGRESSION" "$AG/tests/"
 printf '#!/usr/bin/env bash\ncat "$(dirname "$0")/version"\n' > "$STUB2/opencode"; chmod +x "$STUB2/opencode"; echo "1.0.0" > "$STUB2/version"
 run_ag() { (cd "$AG" && env PATH="$STUB2:$PATH" UPGRADE_SENTINEL_HOME="$AG/home" bash tests/upgrade-regression.sh 2>&1); }
 fp() { cat "$AG/home/last-ok-version" 2>/dev/null; }
-
 echo 'exit 0' > "$AG/tests/fake-green-selftest.sh"
 # A5 全绿 → 指纹更新
 out="$(run_ag)"; rc=$?
@@ -88,7 +85,6 @@ if [ "$rc" -ne 0 ] && [[ "$out" == *"FAIL"*"fake-red-selftest.sh"* ]] && [ "$(fp
 else
   bad "A4: rc=$rc fp=$(fp) out=$out"
 fi
-
 # A6 glob 聚合自动纳入新增 selftest
 echo 'exit 0' > "$AG/tests/fake-new-selftest.sh"
 out="$(run_ag)"
@@ -101,7 +97,6 @@ elif bash "$REGRESSION" >/dev/null 2>&1; then
 else
   bad "A7 聚合回归非零"
 fi
-
 echo "----------------------------------------"
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]
