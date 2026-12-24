@@ -4,5 +4,5 @@
 - [syntax-check 裁决器选型纪律](modules/syntax-check.md) — node --check 禁入 TS 层；tsc 臂证伪不出；C 降噪仅 "error:" 行裁定＋双口径指纹；夹具顺序与 host std 敏感；好夹具误 FAIL 即停手
 - [ocr-lint-rules 规则机制纪律](modules/ocr-lint-rules.md) — 层级首条命中＋项目层遮蔽全局；schema 写错静默回退内置（判层信号）；merge_system_rule 种子必须 true；仓库持文件 symlink 全局层＝持续补充
 - [batch-edit 审计与归桶纪律](modules/batch-edit.md) — 内嵌模型可控 path 以输入真值折单行（全局 fold 毁合法行分隔）；成功/失败明细行靠「冒号后有无空格」区分；归桶输出封闭枚举
-- [git-guard janitor 入册腿纪律](modules/git-guard.md) — 铸名器与校验腿共享判名真源（WT_NAME_RE）勿另立形状；输出标记入册三重防伪；未实证钩子面建腿必配 saw 留痕；校验型 git 调用双吞 stdout（check-ref-format 会回显规范名）
+- [git-guard janitor 入册腿纪律](modules/git-guard.md) — 铸名器与校验腿共享判名真源（WT_NAME_RE）勿另立形状；输出标记入册三重防伪；未实证钩子面建腿必配 saw 留痕；校验型 git 调用双吞 stdout（check-ref-format 会回显规范名）；探针型测试前提显式构造禁依赖环态；L2 core/L3 adapter 拆层判据与 symlink 挂载链 realpath 解析
 - [upgrade-sentinel 哨兵与聚合回归纪律](modules/upgrade-sentinel.md) — 聚合↔自检递归用 export 标记切；指纹写读同形（awk NF 首个非空行）；并发跑聚合=$$ tmp＋链检＋诚实 fail-open；setup 热重载须 cleanup abort
