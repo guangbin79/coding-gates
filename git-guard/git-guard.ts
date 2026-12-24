@@ -22,6 +22,9 @@
 //   worktree env 钉死判定：git-dir 含 /.git/worktrees/ 或 git-dir≠git-common-dir 恒放行；
 //   unborn HEAD 退化为全按 porcelain 计不抛错。已知盲区（挂账）：Code Mode execute 内联工具
 //   调用是否触发 execute.before 未实证——按家规 fail-open 不设防，事故驱动升级。
+//   ⑥wt-new 入册腿（v2.8，2026-12-24）：execute.after 解析 bash/shell 结果输出中的
+//   WT-REGISTER:<worktree绝对路径> 单行标记（wt-new 成功 stdout 约定）→ 防伪后复用 janitor
+//   registerWt 入册（tag=wt-new；代清/催办全覆盖）。头部④「after 未实证」挂账由 saw 留痕对账。
 // 规则源：AGENTS.md「Git Worktree 铁律」+ Work 仓「Git 与语言」。
 // Pattern copied from settle-auto.ts / review-loop-trigger.ts（空闲门＋代跑 CLI）。
 //
@@ -47,7 +50,7 @@
 
 import { execFile } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 
 const capFifo = (c, max = 1024) => {
   if (c.size > max) c.delete(c.keys().next().value)
@@ -281,6 +284,42 @@ export default {
       const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
       if (root === null) return; // 会话目录非仓：无从谈起主仓
       for (const name of names) registerWt(sid, root.trim(), resolve(dirname(root.trim()), name), "v2.7-tool");
+    };
+    // ⑥ wt-new 入册（v2.8）：解析结果输出中的 WT-REGISTER:<worktree绝对路径> 单行标记
+    // → 防伪后复用 janitor registerWt 入册（tag=wt-new，与 bash 面同待遇：代清/催办全覆盖）。
+    // 人类终端调用无钩子不入册——与一切人类操作同口径，人工清理（挂账）。输出多形状兼容
+    const wtRegisterPathsOf = (res) => {
+      const r = res && typeof res === "object" ? res : {};
+      const texts = [];
+      if (typeof r.output === "string") texts.push(r.output); // 形状①：output 串
+      if (r.metadata && typeof r.metadata === "object" && typeof r.metadata.output === "string") texts.push(r.metadata.output); // 形状②
+      if (Array.isArray(r.content)) for (const c of r.content) if (c?.type === "text" && typeof c.text === "string") texts.push(c.text); // 形状③ 文本块
+      const out = [];
+      for (const t of texts) {
+        const re = /^WT-REGISTER:(.+)$/gm; // 行锚：父目录含空白也不截断
+        for (let m; (m = re.exec(t)); ) out.push(m[1].trim());
+      }
+      return out;
+    };
+    const registerWtNew = async (sid, res) => {
+      try {
+        const paths = wtRegisterPathsOf(res);
+        if (!paths.length) return; // 无标记零动作：session/git 查询都不发生（热路径零开销）
+        const dir = await dirOf(sid);
+        if (!dir) return;
+        const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
+        if (root === null) return; // 会话目录非仓：无从谈起主仓
+        // 防伪（ocr r1 high）：输出非 authentic——伪标记可驱 janitor 强删他人 worktree；主仓父目录＋REPO 前缀＋公式名三重同源
+        const parent = dirname(root.trim());
+        const repo = basename(root.trim());
+        for (const p of paths) {
+          const base = (p.startsWith("/") ? resolve(p) : "").slice(parent.length + 1);
+          if (!base.startsWith(repo + "__wt-") || !wtNameOk(base)) continue;
+          registerWt(sid, root.trim(), parent + "/" + base, "wt-new");
+        }
+      } catch (e) {
+        logF(`[${new Date().toISOString()}] janitor wt-new register error sid=${sid}: ${e?.message}`);
+      }
     };
 
     // git add 冲突标记咽喉闸：add 是入库咽喉，化石标记（<{7}/>{7} 起行）在此拦，孤立
@@ -769,6 +808,21 @@ export default {
         return;
       }
       if (block) throw new Error(block);
+    });
+
+    // ⑥ wt-new 入册面（execute.after，观测面禁 throw——评估异常只留痕放行，edit 面同款纪律）
+    ctx.tool.hook("execute.after", async (event) => {
+      try {
+        const tool = String(event?.tool || "").toLowerCase();
+        if ((tool !== "bash" && tool !== "shell") || !event?.sessionID) return;
+        // 触发留痕（ocr r1）：本腿建于 after 面——2026-12-09 实弹该面对 bash 未实证触发（见头部④），
+        // saw 行证实/证伪派发，防腿静默 no-op（janitor saw-add 同款）
+        const cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
+        if (/\bwt-new\b/.test(cmd)) logF(`[${new Date().toISOString()}] wt-new after-face saw sid=${event.sessionID} cmd=${cmd.slice(0, 60).replace(/\s+/g, " ")}`); // 压行防日志多行注入（C册 r1）
+        await registerWtNew(event.sessionID, event?.result);
+      } catch (e) {
+        logF(`[${new Date().toISOString()}] wt-new after-face evaluation failed, fail-open: ${e?.message}`);
+      }
     });
 
     // 空闲门（settle-auto 同款）：回合完成不立即巡检，空闲 ≥IDLE_MIN_MS 才跑

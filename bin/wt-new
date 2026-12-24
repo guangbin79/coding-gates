@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# wt-new — worktree 铸名器：机械部分（仓名/时间戳/随机后缀）软件生成，语义部分（TYPE/BRIEF）调用方给。
+# 用法: wt-new [-m] [-C <repo路径>] <TYPE>-<BRIEF>
+#   铸名公式 <REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>-<4hex>；随机后缀无条件生成（丢随机数结构性
+#   不可能）；撞名自愈：目录或分支已存在→重掷后缀 ≤3 次→仍撞响亮失败。创建：git worktree add
+#   -b <name> <主仓父目录绝对路径>/<name>（-C 相对路径解析陷阱结构性免疫）。-m 仅铸名打印；
+#   -C 仓覆盖（缺省 cwd 所在仓）。成功 stdout 含单行标记 WT-REGISTER:<worktree绝对路径>——
+#   git-guard janitor execute.after 解析入册（代清/催办全覆盖）；人类终端调用无钩子不入册。
+set -u
+
+usage() {
+  echo "usage: wt-new [-m] [-C <repo路径>] <TYPE>-<BRIEF>" >&2
+  echo "name 公式：<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>-<4hex>（TYPE/BRIEF 非空、无空白无斜杠，按首个 - 切分）。例：wt-new fix-login → myrepo__wt-fix-login__12240935-ab12" >&2
+  exit 64
+}
+
+MODE_CREATE=1 REPO_ARG="" NAMEARG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -m) MODE_CREATE=0 ;;
+    -C) [ $# -ge 2 ] || usage; REPO_ARG="$2"; shift ;;
+    *) [ -z "$NAMEARG" ] || usage; NAMEARG="$1" ;;
+  esac
+  shift
+done
+[ -n "$NAMEARG" ] || usage
+case "$NAMEARG" in
+  *[[:space:]]*|*/*) usage ;;
+  *-*) TYPE="${NAMEARG%%-*}"; BRIEF="${NAMEARG#*-}" ;;
+  *) usage ;;
+esac
+[ -n "$TYPE" ] && [ -n "$BRIEF" ] || usage
+
+SRC="${REPO_ARG:-$PWD}"
+TOP="$(git -C "$SRC" rev-parse --show-toplevel 2>/dev/null)" || { # 非仓探测只认 rc，stderr 自报，勿双吞
+  echo "wt-new: '$SRC' 不是 git 仓（toplevel 解析失败）" >&2
+  exit 1
+}
+REPO="$(basename "$TOP")"
+PARENT="$(dirname "$TOP")"
+
+# 4hex 后缀：/dev/urandom 首选，失效退 $RANDOM 等价面（恒在场；$RANDOM 15bit，双拼取 16bit 全域）
+roll_name() {
+  local hex
+  hex="$(od -An -tx1 -N2 /dev/urandom 2>/dev/null | tr -d ' \n')" # 读失败退 $RANDOM，不误中断
+  case "$hex" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) hex="$(printf '%04x' $(((RANDOM << 15 | RANDOM) & 0xFFFF)))" ;; esac
+  printf '%s__wt-%s-%s__%s-%s' "$REPO" "$TYPE" "$BRIEF" "$(date +%m%d%H%M)" "$hex"
+}
+
+name="$(roll_name)"
+i=0
+while [ -e "$PARENT/$name" ] || git -C "$TOP" rev-parse -q --verify "refs/heads/$name" >/dev/null 2>&1; do
+  i=$((i + 1))
+  [ "$i" -le 3 ] || {
+    echo "wt-new: 撞名自愈失败——初掷＋3 次重掷均撞（目录或分支已存在），响亮放弃：$PARENT 残留/分支表需人工核查" >&2
+    exit 1
+  }
+  name="$(roll_name)"
+done
+# refname 合规以 git 真源裁决；--branch 成功会回显规范名，双吞防混入铸名输出（拒因自有教学行）
+if ! git -C "$TOP" check-ref-format --branch "$name" >/dev/null 2>&1; then
+  echo "wt-new: 铸名不合 git refname 规则（name=$name）。TYPE-BRIEF 须避开 refname 禁字（.. ~ ^ : ? * [ ] 等）；repo 名含此类字符时请改用合规仓目录名" >&2
+  exit 1
+fi
+
+if [ "$MODE_CREATE" -eq 1 ]; then
+  if ! git -C "$TOP" worktree add -b "$name" "$PARENT/$name" >/dev/null; then
+    echo "wt-new: git worktree add 失败（name=$name path=$PARENT/$name）" >&2
+    exit 1
+  fi
+  echo "WT-REGISTER:$PARENT/$name"
+  echo "wt-new: worktree 已创建 $PARENT/$name（分支 $name）"
+else
+  echo "$name"
+fi
