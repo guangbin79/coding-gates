@@ -7,7 +7,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WTNEW="$ROOT/bin/wt-new"
 FIXTURE="$ROOT/tests/wt-name-cases.tsv"
-PLUGIN="$ROOT/git-guard/git-guard.ts"
+PLUGIN="${GIT_GUARD_PLUGIN:-$ROOT/git-guard/adapters/opencode/git-guard.ts}"
 command -v bun >/dev/null 2>&1 || { echo "wt-new-selftest: bun unavailable, abort"; exit 127; }
 command -v git >/dev/null 2>&1 || { echo "wt-new-selftest: git unavailable, abort"; exit 127; }
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/wt-new-selftest.XXXXXX")"

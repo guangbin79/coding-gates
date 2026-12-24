@@ -6,7 +6,7 @@
 # --include/pathspec/git -C 锚/squash 在途，含终闸 F1F2 回归）；A8 跨仓拦；A9 回归
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PLUGIN="$ROOT/git-guard/git-guard.ts"
+PLUGIN="${GIT_GUARD_PLUGIN:-$ROOT/git-guard/adapters/opencode/git-guard.ts}"
 command -v bun >/dev/null 2>&1 || { echo "git-guard-wt-gate-selftest: bun unavailable, abort"; exit 127; }
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/git-guard-wt-gate.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT

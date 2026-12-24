@@ -181,7 +181,7 @@ case "$1" in
     link "$PLUGINS/genfile-guard.ts" "$REPO/genfile-guard/genfile-guard.ts"
     ;;
   git-guard)
-    link "$PLUGINS/git-guard.ts" "$REPO/git-guard/git-guard.ts"
+    link "$PLUGINS/git-guard.ts" "$REPO/git-guard/adapters/opencode/git-guard.ts"
     ;;
   settle-auto)
     link "$PLUGINS/settle-auto.ts" "$REPO/settle-auto/settle-auto.ts"

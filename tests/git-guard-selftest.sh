@@ -10,7 +10,7 @@
 #      ⑦git add 冲突标记闸：三标记/部分化石拦（显式＋git add . 全扫描），干净/仅=放行，kill switch
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PLUGIN="$ROOT/git-guard/git-guard.ts"
+PLUGIN="${GIT_GUARD_PLUGIN:-$ROOT/git-guard/adapters/opencode/git-guard.ts}"
 command -v bun >/dev/null 2>&1 || { echo "git-guard-selftest: bun unavailable, abort"; exit 127; }
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/git-guard-selftest.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT

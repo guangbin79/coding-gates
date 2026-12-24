@@ -7,7 +7,7 @@
 # janitor 入册（F1①）＋F6 allow 留痕；A7 共享谓词禁空白两面部拒；A8 既有两 selftest 回归
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PLUGIN="$ROOT/git-guard/git-guard.ts"
+PLUGIN="${GIT_GUARD_PLUGIN:-$ROOT/git-guard/adapters/opencode/git-guard.ts}"
 command -v bun >/dev/null 2>&1 || { echo "wt-create-gate-selftest: bun unavailable, abort"; exit 127; }
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/wt-create-gate.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT

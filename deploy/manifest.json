@@ -12,7 +12,7 @@
     {"component": "batch-edit", "mount": "batch-edit.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/batch-edit/batch-edit.ts", "harness_scope": "opencode"},
     {"component": "config-restart-nudge", "mount": "config-restart-nudge.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/config-restart-nudge/config-restart-nudge.ts", "harness_scope": "opencode"},
     {"component": "genfile-guard", "mount": "genfile-guard.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/genfile-guard/genfile-guard.ts", "harness_scope": "opencode"},
-    {"component": "git-guard", "mount": "git-guard.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/git-guard/git-guard.ts", "harness_scope": "opencode"},
+    {"component": "git-guard", "mount": "git-guard.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/git-guard/adapters/opencode/git-guard.ts", "harness_scope": "opencode"},
     {"component": "gy-worktree-strategy", "mount": "gy-worktree-strategy.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/gy-worktree-strategy/gy-worktree-strategy.ts", "harness_scope": "opencode"},
     {"component": "req-gate-enforcer", "mount": "req-gate-enforcer.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/req-gate/req-gate-enforcer.ts", "harness_scope": "opencode"},
     {"component": "review-loop-trigger", "mount": "review-loop-trigger.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/review-loop/review-loop-trigger.ts", "harness_scope": "opencode"},

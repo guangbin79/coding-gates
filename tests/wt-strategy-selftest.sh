@@ -13,7 +13,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/gy-worktree-strategy/gy-worktree-strategy.ts"
-GUARD="$ROOT/git-guard/git-guard.ts"
+GUARD="${GIT_GUARD_PLUGIN:-$ROOT/git-guard/adapters/opencode/git-guard.ts}"
 FIXTURE="$ROOT/tests/wt-name-cases.tsv"
 command -v bun >/dev/null 2>&1 || { echo "wt-strategy-selftest: bun unavailable, abort"; exit 127; }
 command -v git >/dev/null 2>&1 || { echo "wt-strategy-selftest: git unavailable, abort"; exit 127; }
@@ -236,7 +236,8 @@ if out="$(WT_STRATEGY_TS="$PLUGIN" PLUGIN="$PLUGIN" GUARD="$GUARD" MAIN="$MAIN" 
 else
   bad "A8 gate 断言异常: $out"
 fi
-if out="$(MODE="no-strategy" PLUGIN="$PLUGIN" GUARD="$GUARD" MAIN="$MAIN" bun run "$SCRATCH/gate.ts" 2>&1)" \
+# A8b 前提钉死（ag-6b2cc04d 披露）：探针落空须显式构造——原依赖机器无 strategy 部署的环态，部署漂移（plugins 面 2026-12-24 14:24 挂载）即假红
+if out="$(MODE="no-strategy" WT_STRATEGY_TS="$SCRATCH/absent-strategy.ts" PLUGIN="$PLUGIN" GUARD="$GUARD" MAIN="$MAIN" bun run "$SCRATCH/gate.ts" 2>&1)" \
   && [ "$(echo "$out" | grep -c '^PASS ')" -eq 2 ] && echo "$out" | grep -q "gate-ok"; then
   ok "A8b strategy 缺席回退（终闸 A1-W1）：探针落空→编码名拦回公式教学，公式名照常放行"
 else
