@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # wt-new — worktree 铸名器：机械部分（仓名/时间戳/随机后缀）软件生成，语义部分（TYPE/BRIEF）调用方给。
 # 用法: wt-new [-m] [-C <repo路径>] [--branch <分支名>] <TYPE>-<BRIEF>
-#   --branch 指定时分支用钉定名（issue-agent Leg A：daemon 清扫门校验约定分支名），目录仍公式铸名；
-#   stdout 增单行标记 WT-REGISTER-BRANCH:<钉定分支>（未指定时零输出，行为与现状逐字节一致）。
+#   --branch 指定时分支用钉定名（issue-agent Leg A：daemon 清扫门校验约定分支名），目录仍公式铸名；stdout 增单行标记
+#   WT-REGISTER-BRANCH:<钉定分支>（-m 模式忽略该旗标；未指定时零输出，行为与现状逐字节一致）。
 #   铸名公式 <REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>-<4hex>；随机后缀无条件生成（丢随机数结构性
 #   不可能）；撞名自愈：目录或分支已存在→重掷后缀 ≤3 次→仍撞响亮失败。创建：git worktree add
 #   -b <name> <主仓父目录绝对路径>/<name>（-C 相对路径解析陷阱结构性免疫）。-m 仅铸名打印；
@@ -11,7 +11,7 @@
 set -u
 
 usage() {
-  echo "usage: wt-new [-m] [-C <repo路径>] <TYPE>-<BRIEF>" >&2
+  echo "usage: wt-new [-m] [-C <repo路径>] [--branch <分支名>] <TYPE>-<BRIEF>" >&2
   echo "name 公式：<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>-<4hex>（TYPE/BRIEF 非空、无空白无斜杠，按首个 - 切分）。例：wt-new fix-login → myrepo__wt-fix-login__12240935-ab12" >&2
   exit 64
 }
