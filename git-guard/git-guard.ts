@@ -2,8 +2,12 @@
 // ①线性历史：git merge 须 --ff-only 或 --squash（2026-12-09 用户裁定：多 agent 并行
 //   开发以 squash 整合；--abort/--quit/--continue 裸 merge 不受限），git pull 须
 //   --rebase/-r 或 --ff-only ②worktree add 形态：../<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>
-//   [-4位随机]，同级父目录、禁斜杠（v2.5 增原生 worktree_create 工具面拦截：Code Mode
-//   execute 代码文本启发式——内置工具落位 opencode 内部存储＝非同级，拦＋教走 shell）
+//   [-4位随机]，同级父目录、禁斜杠；v2.7（2026-12-24 路线 A 裁定）原生 worktree_create
+//   工具腿语义翻转：拦工具→校验 name 公式（wtNameOk 单一真源＝禁斜杠＋禁空白＋WT_NAME_RE，
+//   腿②/janitor/工具面三处零漂移）——字面合规放行＋janitor 入册（落位＝主仓父目录，对齐
+//   全局 worktree.directory=".."）；不合规/缺 name 拦＋教公式；变量间接拦＋教公式＋shell
+//   双出路（缺 name 放行＝放走确定违规，有意偏离家规 fail-open）。挂账：config 未部署期
+//   工具面落位盲区——放行时 logF 留痕，升级条件＝发现落位漂移实例）
 //   ③commit message：英文 Conventional Commits——
 //   全命令面检查（-m 值可跨行，分片会切碎引号误拦，2026-12-09 实证）④worktree janitor：
 //   execute.before 观测本会话 worktree add（after 对 bash 面未实证触发——2026-12-09 实弹
@@ -84,11 +88,19 @@ export default {
     const KILL = `豁免仅服务级生效：opencode serve 进程 env 设 GIT_GUARD_OFF=1 并重启服务（全部 git 闸失效，自担风险并须向用户披露）；常规解法＝按上述指引清理文件后重试`;
     const LINEAR = `[guard-v2.3] 线性历史铁律：禁 merge commit——git merge 须带 --ff-only 或 --squash（squash 整合不产生合并提交）；git pull 须带 --rebase/-r 或 --ff-only；--abort/--quit/--continue 不受限。来源 AGENTS.md「Git Worktree 铁律」（2026-12-09 用户裁定：多 agent 并行开发以 squash 整合）。`;
     const WT_RULE = `worktree 铁律：须 ../\${REPO}__wt-\${TYPE}-\${BRIEF}__\${MMDDHHMM}[-4位随机]，签出于仓库同级父目录、路径禁斜杠。`;
-    const WT_NATIVE = `[guard-v2.5] worktree 铁律：opencode 内置 worktree_create 落位在 opencode 内部存储（非主仓同级父目录），禁用——请改走 shell 面按上述铁律形态创建 worktree（命令面守卫可见、janitor 可代管）。2026-12-16 漏拦事故：worktree_create 经 Code Mode execute 内联绕过命令面守卫。`;
+    // 工具面拒因（v2.7 翻转后拦截即教学）：字面违规/缺 name→教公式；变量间接→教公式＋shell 双出路
+    const WT_FORMULA = `name 铁律公式：<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[_4位随机]（例 coding-gates__wt-fix-bug__12240935-ab12），禁斜杠禁空白。`;
+    const WT_CREATE_DENY = (detail, dual) =>
+      `[git-guard] worktree_create ${detail}。${WT_FORMULA}` +
+      (dual ? `双出路：①改字面 name 直调本工具；②改走 shell 面 git worktree add ../<合规name> -b wt/<branch>（命令面守卫可见、janitor 可代管）。` : ``) +
+      `${KILL}`;
 
     // -b/-B/--prefix 后跟一个值参数，取路径时须连值一起跳过
     const VALUE_FLAGS = new Set(["-b", "-B", "--prefix"]);
     const WT_NAME_RE = /^.+__wt-.+__[0-9]{8}(-[A-Za-z0-9]{4})?$/;
+    // name 级合规单一真源（v2.7，2026-12-24）：禁斜杠＋禁空白＋WT_NAME_RE——腿② shell add、
+    // worktree_create 工具面、janitor 注册三处同调零漂移；../ 前缀检查留在腿②不进本谓词
+    const wtNameOk = (name) => !name.includes("/") && !/\s/.test(name) && WT_NAME_RE.test(name);
 
     // worktree add 命令 → 路径 token（跳过旗标及旗标值）；无路径返回 ""
     const worktreePathFromAdd = (t) => {
@@ -104,6 +116,29 @@ export default {
         return x;
       }
       return "";
+    };
+
+    // worktree_create 工具面 name 实参提取（v2.7 文本启发式，字面量 fail-close 沿用）：
+    // 逐调用点 → {kind:"lit",name} 字面量｜{kind:"ind"} 变量间接/拼接/模板插值｜{kind:"none"}
+    // 缺 name（无实参＝工具生成名必非公式，确定违规）；纯提及（无调用点）同按 none 拦（fail-close）
+    const wtCreateNamesOf = (code) => {
+      const text = String(code ?? "");
+      const out = [];
+      const re = /worktree_create\s*\(/g;
+      for (let m; (m = re.exec(text)); ) {
+        const nxt = text.indexOf("worktree_create", re.lastIndex);
+        const seg = text.slice(re.lastIndex, nxt === -1 ? re.lastIndex + 240 : nxt);
+        const lit = /name\s*:\s*(["'`])((?:(?!\1).)*)\1/.exec(seg);
+        if (lit && !(lit[1] === "`" && lit[2].includes("${")) && !/^\s*\+/.test(seg.slice(lit.index + lit[0].length))) {
+          out.push({ kind: "lit", name: lit[2] });
+        } else if (/name\s*:/.test(seg)) {
+          out.push({ kind: "ind" });
+        } else {
+          out.push({ kind: "none" });
+        }
+      }
+      if (text.split("worktree_create").length - 1 > out.length) out.push({ kind: "none" }); // 提及/别名/括号访问：无可校验调用点
+      return out;
     };
 
     // 单片判定：命中返回报错文案，否则空串
@@ -132,11 +167,8 @@ export default {
           return `[git-guard] ${WT_RULE}实际路径：${path}（须以 ../ 相对形态）。${KILL}`;
         }
         const name = path.slice(3);
-        if (name.includes("/")) {
-          return `[git-guard] ${WT_RULE}实际路径：${path}（禁含斜杠）。${KILL}`;
-        }
-        if (!WT_NAME_RE.test(name)) {
-          return `[git-guard] ${WT_RULE}实际命名：${name}。${KILL}`;
+        if (!wtNameOk(name)) {
+          return `[git-guard] ${WT_RULE}实际命名：${name}（禁斜杠禁空白＋__wt-...__<8位>[-4位随机]）。${KILL}`;
         }
       }
       if (/\bgit\s+push\b/.test(t)) {
@@ -218,24 +250,34 @@ export default {
       return dir || "";
     };
 
+    const registerWt = (sid, mainRoot, absp) => {
+      if (!wtBySid.has(sid)) wtBySid.set(sid, new Map());
+      capFifo(wtBySid);
+      wtBySid.get(sid).set(absp, { mainRoot, ts: Date.now(), pending: true });
+      logF(`[${new Date().toISOString()}] janitor registered (v2.3) ${absp} sid=${sid}`); // 低频事件，无条件留痕（可观测性）
+    };
     const registerWorktree = async (sid, cmd) => {
       try {
         const path = worktreePathFromAdd(cmd);
-        if (!path || !path.startsWith("../") || path.slice(3).includes("/") || !WT_NAME_RE.test(path.slice(3))) return;
+        if (!path || !path.startsWith("../") || !wtNameOk(path.slice(3))) return;
         const dir = await dirOf(sid);
         if (!dir) return;
         const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
         if (root === null) return; // 会话目录非仓：无从谈起主仓
-        const mainRoot = root.trim();
-        const absp = resolve(dir, path);
         // before 面：此刻 worktree 尚未创建，不查存在性——pendingCreation 交巡检宽限
-        if (!wtBySid.has(sid)) wtBySid.set(sid, new Map());
-        capFifo(wtBySid);
-        wtBySid.get(sid).set(absp, { mainRoot, ts: Date.now(), pending: true });
-        logF(`[${new Date().toISOString()}] janitor registered (v2.3) ${absp} sid=${sid}`); // 低频事件，无条件留痕（可观测性）
+        registerWt(sid, root.trim(), resolve(dir, path));
       } catch (e) {
         logF(`[${new Date().toISOString()}] janitor register error sid=${sid}: ${e?.message}`);
       }
+    };
+    // 工具面注册（F1①，v2.7）：合规 name 入册——落位＝主仓父目录/name（对齐全局
+    // worktree.directory=".."），branch 清理时现读（pending 宽限同 shell 面）
+    const registerWtCreate = async (sid, names) => {
+      const dir = await dirOf(sid);
+      if (!dir) return;
+      const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
+      if (root === null) return; // 会话目录非仓：无从谈起主仓
+      for (const name of names) registerWt(sid, root.trim(), resolve(dirname(root.trim()), name));
     };
 
     // git add 冲突标记咽喉闸：add 是入库咽喉，化石标记（<{7}/>{7} 起行）在此拦，孤立
@@ -612,17 +654,49 @@ export default {
         }
         return; // edit 面已处置，不落 bash 命令反射
       }
+      // ---- worktree_create 工具腿（v2.7 语义翻转，2026-12-24 路线 A）：拦工具→校验 name——
+      // 字面合规放行＋janitor 入册；不合规/缺 name 拦＋教公式；变量间接拦＋教公式＋shell 双出路。
+      // 独立段 throw（主 try 的 fail-open catch 会吞 throw——v2.5 版 block 正是被 tool!==
+      // bash 早退吞成 no-op，ag-6b2b90ff 实证）；其余 execute 调用零触碰
+      if (tool0 === "execute" && String(event?.input?.code ?? "").includes("worktree_create")) {
+        let names = [];
+        let wblock = "";
+        try {
+          for (const c of wtCreateNamesOf(String(event.input.code))) {
+            if (c.kind === "lit" && wtNameOk(c.name)) {
+              names.push(c.name);
+              continue;
+            }
+            if (c.kind === "ind") dbg(`anchor-fallback wt-create name 间接，无法静态取字面: ${String(event.input.code).slice(0, 80)}`);
+            wblock =
+              c.kind === "ind"
+                ? WT_CREATE_DENY("name 为变量间接，无法静态校验", true)
+                : WT_CREATE_DENY(c.kind === "lit" ? `name「${c.name}」不合公式` : "缺 name 实参——工具生成名必非公式（确定违规）", false);
+            break;
+          }
+        } catch (e) {
+          logF(`[${new Date().toISOString()}] wt-create face evaluation failed, fail-open: ${e?.message}`);
+        }
+        if (wblock) throw new Error(wblock);
+        if (names.length) {
+          // F6 挂账：config 未部署期工具面落位盲区——name 合规放行，但落位由全局
+          // worktree.directory=".." 保合规，未部署期可能落 opencode 内部存储；
+          // 留痕升级条件＝发现落位漂移实例
+          logF(`[${new Date().toISOString()}] native worktree_create allowed names=${names.join(",")} sid=${event?.sessionID ?? "MISSING"}`);
+          if (event?.sessionID) {
+            try {
+              await registerWtCreate(event.sessionID, names);
+            } catch (e) {
+              logF(`[${new Date().toISOString()}] janitor register error sid=${event?.sessionID}: ${e?.message}`);
+            }
+          }
+        }
+        return; // execute 面已处置，不落 bash 命令反射
+      }
       let block = "";
       let cmd = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
-        // 原生工具面（v2.5）：Code Mode execute 内联调用 worktree_create 不经 bash 命令面
-        //（2026-12-16 漏拦事故）——代码文本启发式拦截＋教学。fail-open 同既有口径：
-        // 变量间接/动态构造绕过不设防，升级条件：实际二次事故
-        if (tool === "execute" && /worktree_create/.test(String(event?.input?.code ?? ""))) {
-            block = WT_NATIVE;
-            if (debug) logF(`[${new Date().toISOString()}] BLOCK native worktree_create`);
-        }
         if (tool !== "bash" && tool !== "shell") return;
         cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
         if (!cmd) return;
