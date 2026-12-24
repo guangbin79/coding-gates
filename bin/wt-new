@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # wt-new — worktree 铸名器：机械部分（仓名/时间戳/随机后缀）软件生成，语义部分（TYPE/BRIEF）调用方给。
-# 用法: wt-new [-m] [-C <repo路径>] <TYPE>-<BRIEF>
+# 用法: wt-new [-m] [-C <repo路径>] [--branch <分支名>] <TYPE>-<BRIEF>
+#   --branch 指定时分支用钉定名（issue-agent Leg A：daemon 清扫门校验约定分支名），目录仍公式铸名；
+#   stdout 增单行标记 WT-REGISTER-BRANCH:<钉定分支>（未指定时零输出，行为与现状逐字节一致）。
 #   铸名公式 <REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>-<4hex>；随机后缀无条件生成（丢随机数结构性
 #   不可能）；撞名自愈：目录或分支已存在→重掷后缀 ≤3 次→仍撞响亮失败。创建：git worktree add
 #   -b <name> <主仓父目录绝对路径>/<name>（-C 相对路径解析陷阱结构性免疫）。-m 仅铸名打印；
@@ -14,11 +16,12 @@ usage() {
   exit 64
 }
 
-MODE_CREATE=1 REPO_ARG="" NAMEARG=""
+MODE_CREATE=1 REPO_ARG="" NAMEARG="" BRANCH=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -m) MODE_CREATE=0 ;;
     -C) [ $# -ge 2 ] || usage; REPO_ARG="$2"; shift ;;
+    --branch) [ $# -ge 2 ] || usage; BRANCH="$2"; shift ;;
     *) [ -z "$NAMEARG" ] || usage; NAMEARG="$1" ;;
   esac
   shift
@@ -64,12 +67,13 @@ if ! git -C "$TOP" check-ref-format --branch "$name" >/dev/null 2>&1; then
 fi
 
 if [ "$MODE_CREATE" -eq 1 ]; then
-  if ! git -C "$TOP" worktree add -b "$name" "$PARENT/$name" >/dev/null; then
-    echo "wt-new: git worktree add 失败（name=$name path=$PARENT/$name）" >&2
+  if ! git -C "$TOP" worktree add -b "${BRANCH:-$name}" "$PARENT/$name" >/dev/null; then
+    echo "wt-new: git worktree add 失败（branch=${BRANCH:-$name} name=$name path=$PARENT/$name）" >&2
     exit 1
   fi
   echo "WT-REGISTER:$PARENT/$name"
-  echo "wt-new: worktree 已创建 $PARENT/$name（分支 $name）"
+  [ -z "$BRANCH" ] || echo "WT-REGISTER-BRANCH:$BRANCH"
+  echo "wt-new: worktree 已创建 $PARENT/$name（分支 ${BRANCH:-$name}）"
 else
   echo "$name"
 fi
