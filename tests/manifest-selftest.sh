@@ -11,7 +11,8 @@ fail=0
 
 # --probe：负向探针自证——4 场景各篡改临时副本断言变红，防恒绿摆设（子进程不带 --probe 防重入）
 if [ "${1:-}" = "--probe" ]; then
-  T="$(mktemp -d /tmp/opencode/manifest-probe.XXXXXX)"; prc=0
+  T="$(mktemp -d /tmp/opencode/manifest-probe.XXXXXX 2>/dev/null)" || T="$(mktemp -d)"; prc=0 # /tmp/opencode 缺席机器回退系统默认 tmp
+  if bash "$REPO/tests/manifest-selftest.sh" >/dev/null 2>&1; then :; else echo "probe 前置：主体校验非绿，探针前提不成立（face↔manifest 不一致）"; prc=1; fi
   mk() { jq "$2" "$REPO/deploy/manifest.json" > "$T/$1" || { echo "probe $1 制备失败"; prc=1; return; }; if MANIFEST_OVERRIDE="$T/$1" bash "$REPO/tests/manifest-selftest.sh" >/dev/null 2>&1; then echo "probe $1 未变红（恒绿摆设）"; prc=1; fi; }
   mk p1-a1 '(.mounts[]|select(.mode=="symlink")|.source)="/coding-gates/XX/XX"' # A1 realpath≠声明源
   mk p2-a2 'del(.mounts[0])'                                                   # A2 磁盘条目未被覆盖
