@@ -4,7 +4,8 @@
   "plugins_face": "~/.config/opencode/plugins",
   "notes": [
     "2026-12-24 运行面快照盘点，零部署形态变更；copy 件来源为 best-effort 推断",
-    "漂移：upgrade-sentinel.ts 已挂载 plugins 面但不在 install.sh 16 目标清单（收编 pending，本单不改）"
+    "漂移：upgrade-sentinel.ts 已挂载 plugins 面但不在 install.sh 16 目标清单（收编 pending，本单不改）",
+    "status 语义：deployed＝已落地且消费面在用（仓内执行组件如聚合回归含）；pending＝已落地但部署面缺位（如收编待办）"
   ],
   "mounts": [
     {"component": "agents-md-guard", "mount": "agents-md-guard.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/agents-md-guard/agents-md-guard.ts", "harness_scope": "opencode"},
@@ -29,7 +30,8 @@
   "repo_components": [
     {"component": "wt-new", "path": "bin/wt-new", "status": "deployed", "note": "install.sh 目标；已部署 ~/.local/bin/wt-new"},
     {"component": "upgrade-regression", "path": "tests/upgrade-regression.sh", "status": "deployed", "note": "聚合回归：glob 跑 tests/*-selftest.sh，全绿写哨兵指纹"},
-    {"component": "gy-worktree-strategy", "path": "gy-worktree-strategy/gy-worktree-strategy.ts", "status": "deployed", "note": "已挂载 plugins 面（symlink）"}
+    {"component": "gy-worktree-strategy", "path": "gy-worktree-strategy/gy-worktree-strategy.ts", "status": "deployed", "note": "已挂载 plugins 面（symlink）"},
+    {"component": "upgrade-sentinel", "path": "upgrade-sentinel/upgrade-sentinel.ts", "status": "pending", "note": "已挂载 plugins 面（symlink）但不在 install.sh 16 目标清单（收编待办）"}
   ],
   "unmanaged": []
 }
