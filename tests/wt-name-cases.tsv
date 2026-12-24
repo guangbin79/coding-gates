@@ -1,0 +1,13 @@
+# wt-name-cases.tsv — 双生成器共享形状夹具（预审 F7）：wt-new 铸名器与 gy-worktree-strategy
+# 编码名解析同读本表防漂移；列 input<TAB>verdict<TAB>expect
+# verdict=ok     → expect＝全串锚定形状正则（REPO 占位符由消费方替换实仓名）
+# verdict=reject → expect＝拒因必含关键字（两生成器同以 __wt- 教公式）
+fix-login	ok	^REPO__wt-fix-login__[0-9]{8}-[0-9a-f]{4}$
+feat-y	ok	^REPO__wt-feat-y__[0-9]{8}-[0-9a-f]{4}$
+feat-multi-dash	ok	^REPO__wt-feat-multi-dash__[0-9]{8}-[0-9a-f]{4}$
+a b	reject	__wt-
+a/b	reject	__wt-
+nodash	reject	__wt-
+-lead	reject	__wt-
+trail-	reject	__wt-
+a..b-x	reject	__wt-

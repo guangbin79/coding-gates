@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — coding-gates 开发闸安装器：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new
+# install.sh — coding-gates 开发闸安装器（16 目标）：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy
 # 十五目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin；ocr-lint-rules 另部署评审规则进 ~/.opencodereview。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new" >&2
+  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy" >&2
   exit 1
 }
 
@@ -216,6 +216,9 @@ case "$1" in
     ;;
   wt-new)
     link "$BIN/wt-new" "$REPO/bin/wt-new" # worktree 铸名器（req-check 同款 ~/.local/bin CLI 惯例）
+    ;;
+  gy-worktree-strategy)
+    link "$PLUGINS/gy-worktree-strategy.ts" "$REPO/gy-worktree-strategy/gy-worktree-strategy.ts" # worktree strategy 插件（T3）
     ;;
   *) usage ;;
 esac

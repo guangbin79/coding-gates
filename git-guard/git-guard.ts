@@ -25,6 +25,12 @@
 //   ⑥wt-new 入册腿（v2.8，2026-12-24）：execute.after 解析 bash/shell 结果输出中的
 //   WT-REGISTER:<worktree绝对路径> 单行标记（wt-new 成功 stdout 约定）→ 防伪后复用 janitor
 //   registerWt 入册（tag=wt-new；代清/催办全覆盖）。头部④「after 未实证」挂账由 saw 留痕对账。
+//   ⑦strategy registry sweep（v2.9，2026-12-24）：gy-worktree-strategy 插件经 jsonl 入册
+//   （strategy 树走 server 内部 git 不经 bash——execute 面全盲，jsonl 唯一通道，F6 裁决）；
+//   空闲巡检追加读 wt-family-registry.jsonl 折叠 tombstone 代清（⑤谓词复用＋防伪＋10min 龄
+//   宽限防「刚创建未动工即被他会在册秒清」），容忍撕裂尾行。同票：worktree_create 工具腿
+//   accept 集扩「公式名 ∪ TYPE-BRIEF 编码」（编码名由 strategy 代铸公式树＋jsonl 入册，
+//   工具腿不再重复登记内存册；bash 面 WT_NAME_RE 一字不动）。
 // 规则源：AGENTS.md「Git Worktree 铁律」+ Work 仓「Git 与语言」。
 // Pattern copied from settle-auto.ts / review-loop-trigger.ts（空闲门＋代跑 CLI）。
 //
@@ -92,7 +98,7 @@ export default {
     const LINEAR = `[guard-v2.3] 线性历史铁律：禁 merge commit——git merge 须带 --ff-only 或 --squash（squash 整合不产生合并提交）；git pull 须带 --rebase/-r 或 --ff-only；--abort/--quit/--continue 不受限。来源 AGENTS.md「Git Worktree 铁律」（2026-12-09 用户裁定：多 agent 并行开发以 squash 整合）。`;
     const WT_RULE = `worktree 铁律：须 ../\${REPO}__wt-\${TYPE}-\${BRIEF}__\${MMDDHHMM}[-4位随机]，签出于仓库同级父目录、路径禁斜杠。`;
     // 工具面拒因（v2.7 翻转后拦截即教学）：字面违规/缺 name→教公式；变量间接→教公式＋shell 双出路
-    const WT_FORMULA = `name 铁律公式：<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[_4位随机]（例 coding-gates__wt-fix-bug__12240935-ab12），禁斜杠禁空白。`;
+    const WT_FORMULA = `name 铁律公式：<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[-4位随机]（例 coding-gates__wt-fix-bug__12240935-ab12），或 TYPE-BRIEF 编码（例 fix-login，strategy 插件代铸全公式落位），禁斜杠禁空白。`;
     const WT_CREATE_DENY = (detail, dual) =>
       `[git-guard] worktree_create ${detail}。${WT_FORMULA}` +
       (dual ? `双出路：①改字面 name 直调本工具；②改走 shell 面 git worktree add ../<合规name> -b wt/<branch>（命令面守卫可见、janitor 可代管）。` : ``) +
@@ -104,6 +110,19 @@ export default {
     // name 级合规单一真源（v2.7，2026-12-24）：禁斜杠＋禁空白＋WT_NAME_RE——腿② shell add、
     // worktree_create 工具面、janitor 注册三处同调零漂移；../ 前缀检查留在腿②不进本谓词
     const wtNameOk = (name) => !name.includes("/") && !/\s/.test(name) && WT_NAME_RE.test(name);
+    // 编码名谓词（v2.9 T1 工具腿扩展，2026-12-24）：TYPE-BRIEF 单 dash 编码——与
+    // gy-worktree-strategy.ts encodingOf 同语义（无空白无斜杠无 ..、首 dash 非空段、≤200、
+    // 禁 __wt- 前缀——公式残缺形态留给 wtNameOk 分支拒因教学，终闸 C 册 s1）；
+    // 命中即放行（strategy 代铸公式树并 jsonl 入册，工具腿不再登记内存册）；漂移由
+    // tests/wt-name-cases.tsv 共享夹具钉住（F7）
+    const encodingOk = (name) =>
+      !/\s/.test(name) && !name.includes("/") && !name.includes("..") && !name.includes("__wt-") && name.length <= 200 &&
+      name.includes("-") && name.indexOf("-") > 0 && name.indexOf("-") < name.length - 1;
+    // strategy 在场探针（终闸 A 册 W1）：编码名放行依赖 gy-worktree-strategy 代铸——部署面
+    // 缺席（未装/未重启）时放行会让 core 按原名落非公式树且两册全盲（游离清理体系），照旧拦＋教公式。
+    // 探针＝部署面文件存在性；文件在场但插件加载失败的 restart 窗口与 F6 落位盲区同级挂账
+    const STRATEGY_TS = process.env.WT_STRATEGY_TS || `${process.env.HOME}/.config/opencode/plugins/gy-worktree-strategy.ts`;
+    const strategyPresent = () => existsSync(STRATEGY_TS);
 
     // worktree add 命令 → 路径 token（跳过旗标及旗标值）；无路径返回 ""
     const worktreePathFromAdd = (t) => {
@@ -319,6 +338,85 @@ export default {
         }
       } catch (e) {
         logF(`[${new Date().toISOString()}] janitor wt-new register error sid=${sid}: ${e?.message}`);
+      }
+    };
+
+    // ⑦ strategy 树 jsonl 册读侧（v2.9）：gy-worktree-strategy create/remove 双向 append
+    //（F6——strategy 走 server 内部 git 不经 bash，execute 面全盲）；本侧只读＋折叠＋代清。
+    // 路径与写侧同源（WT_FAMILY_REGISTRY 测试缝，缺省 XDG 数据目录）；撕裂/坏行跳过
+    //（O_APPEND 短行并发写可能交错）；防伪同 WT-REGISTER 腿（basename 过 wtNameOk＋主仓父目录同侧）
+    const REG_PATH = process.env.WT_FAMILY_REGISTRY ||
+      `${process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`}/opencode/wt-family-registry.jsonl`;
+    const regAppend = (row) => {
+      try {
+        mkdirSync(dirname(REG_PATH), { recursive: true });
+        appendFileSync(REG_PATH, `${JSON.stringify(row)}\n`);
+      } catch (e) {
+        logF(`[${new Date().toISOString()}] registry append error: ${e?.message}`);
+      }
+    };
+    const regLiveRows = () => {
+      const out = new Map();
+      try {
+        for (const l of readFileSync(REG_PATH, "utf8").split("\n")) {
+          if (!l.trim()) continue;
+          let r;
+          try { r = JSON.parse(l); } catch { continue; } // 撕裂尾行/坏行跳过（容忍契约）
+          // 字段类型防伪（终闸 B6）：create 行 root/ts 类型不对即弃行——坏行 TypeError 瘫痪整轮 sweep／NaN 比较绕过龄宽限
+          if (r && (r.op === "tombstone" || (r.op === "create" && typeof r.root === "string" && typeof r.ts === "number")) && typeof r.path === "string") out.set(r.path, r);
+        }
+      } catch (e) {
+        if (e?.code !== "ENOENT") logF(`[${new Date().toISOString()}] registry read error: ${e?.message}`);
+      }
+      return out; // path → 末行记录（create＝在册；tombstone＝已清）
+    };
+    // 空闲巡检追加读册代清（⑤谓词复用）：10min 龄宽限防「刚创建未动工的新树（恒净且==主干）
+    // 被他会话空闲秒清」；带外已清→册内补 tombstone；strategy 树无所属会话不可催办，
+    // 不可清者 dbg 留痕
+    let lastSweepMs = 0;
+    const sweepRegistry = async () => {
+      if (Date.now() - lastSweepMs < 300_000) return; // 全局册 5min 节流（ocr r2：每会话 idle 全量读册×每行 4 个 git 子进程风暴）
+      lastSweepMs = Date.now();
+      try {
+        for (const [absp, r] of regLiveRows()) {
+          if (r.op !== "create") continue;
+          if (Date.now() - (r.ts || 0) < 600_000) continue;
+          const base = basename(absp);
+          if (!r.root || !wtNameOk(base) || resolve(dirname(absp)) !== resolve(dirname(r.root))) {
+            dbg(`registry sweep skip 防伪不过 ${absp}`);
+            continue;
+          }
+          if (!existsSync(absp)) {
+            regAppend({ v: 1, op: "tombstone", path: absp, ts: Date.now() }); // 带外清除补记
+            dbg(`registry sweep gone ${absp}`);
+            continue;
+          }
+          const brOut = await gitQuiet(["-C", absp, "rev-parse", "--abbrev-ref", "HEAD"]);
+          const branch = brOut === null ? "" : brOut.trim();
+          if (!branch || branch === "HEAD") {
+            dbg(`registry sweep keep ${absp}（游离 HEAD，无法安全判定分支归宿）`); // ⑤ 同谓词：detached 禁代清（终闸 B1：跳脏检后 diff 在主仓自比恒等→误删脏树，实弹数据销毁）
+            continue;
+          }
+          const st = await gitQuiet(["-C", absp, "status", "--porcelain"]);
+          const dirty = st === null ? ["eval-lost"] : String(st).split("\n").filter((l) => l.trim() !== "").map(porcelainPath).filter((p) => !isNoisePath(p));
+          let same = null;
+          if (!dirty.length && existsSync(r.root)) {
+            const tip = await gitQuiet(["-C", r.root, "rev-parse", "HEAD"]);
+            if (tip !== null) same = await gitQuiet(["-C", r.root, "diff", "--quiet", tip.trim(), branch]);
+          }
+          if (same === null) {
+            dbg(`registry sweep keep ${absp}（${dirty.length ? `树未净/${branch || "游离 HEAD"}` : "主干基线失联"}）`);
+            continue;
+          }
+          const rm = await gitQuiet(["-C", r.root, "worktree", "remove", "--force", absp]);
+          const bd = rm === null ? null : await gitQuiet(["-C", r.root, "branch", "-D", branch]);
+          if (rm !== null && bd !== null) {
+            regAppend({ v: 1, op: "tombstone", path: absp, ts: Date.now() });
+            dbg(`registry sweep removed ${absp} (branch ${branch})`);
+          } else dbg(`registry sweep remove-failed ${absp}`);
+        }
+      } catch (e) {
+        logF(`[${new Date().toISOString()}] registry sweep error: ${e?.message}`);
       }
     };
 
@@ -702,11 +800,13 @@ export default {
       // bash 早退吞成 no-op，ag-6b2b90ff 实证）；其余 execute 调用零触碰
       if (tool0 === "execute" && String(event?.input?.code ?? "").includes("worktree_create")) {
         let names = [];
+        const encNames = []; // 编码名 accept 集（v2.9）：留痕＋不登记内存册，jsonl 由 strategy 侧另录
         let wblock = "";
         try {
           for (const c of wtCreateNamesOf(String(event.input.code))) {
-            if (c.kind === "lit" && wtNameOk(c.name)) {
-              names.push(c.name);
+            if (c.kind === "lit" && (wtNameOk(c.name) || (strategyPresent() && encodingOk(c.name)))) {
+              if (wtNameOk(c.name)) names.push(c.name); // 全公式：内存册照旧；编码名走 encNames（jsonl 由 strategy 侧另录，防双册幻影）
+              else encNames.push(c.name);
               continue;
             }
             if (c.kind === "ind") dbg(`anchor-fallback wt-create name 间接，无法静态取字面: ${String(event.input.code).slice(0, 80)}`);
@@ -722,6 +822,8 @@ export default {
           if (debug) logF(`[${new Date().toISOString()}] BLOCK execute-face worktree_create`); // 拦截留痕同各面（F6 排查口径）
           throw new Error(wblock);
         }
+        if (encNames.length)
+          logF(`[${new Date().toISOString()}] native worktree_create encoding accepted names=${encNames.join(",")} (strategy-owned, jsonl 入册) sid=${event?.sessionID ?? "MISSING"}`);
         if (names.length) {
           // F6 挂账：config 未部署期工具面落位盲区——name 合规放行，但落位由全局
           // worktree.directory=".." 保合规，未部署期可能落 opencode 内部存储；
@@ -841,6 +943,7 @@ export default {
             const t = setTimeout(() => {
               idleTimers.delete(id);
               evaluateClean(id).catch((e) => logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${e?.message}`));
+              sweepRegistry().catch((e) => logF(`[${new Date().toISOString()}] registry sweep crashed: ${e?.message}`));
             }, IDLE_MIN_MS);
             if (t && typeof t.unref === "function") t.unref();
             idleTimers.set(id, t);

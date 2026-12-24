@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # wt-new-selftest.sh — wt-new 铸名器＋janitor WT-REGISTER 入册集成自检：A1 形状（直执钉
-# shebang/exec-bit）／A2 撞名自愈（mock 子 shell scoped）／A3 绝对落点／A4 -m 单行／
-# A5 违规教公式（含 refname 禁字）／A6 钩子三形状＋负控／A7 三 selftest 回归
+# shebang/exec-bit；用例集读 wt-name-cases.tsv 共享夹具，F7 与 strategy 双生成器防漂移）／
+# A2 撞名自愈（mock 子 shell scoped）／A3 绝对落点／A4 -m 单行／A5 违规教公式（夹具 reject 行，
+# 含 refname 禁字）／A6 钩子三形状＋负控／A7 三 selftest 回归
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WTNEW="$ROOT/bin/wt-new"
+FIXTURE="$ROOT/tests/wt-name-cases.tsv"
 PLUGIN="$ROOT/git-guard/git-guard.ts"
 command -v bun >/dev/null 2>&1 || { echo "wt-new-selftest: bun unavailable, abort"; exit 127; }
 command -v git >/dev/null 2>&1 || { echo "wt-new-selftest: git unavailable, abort"; exit 127; }
@@ -18,10 +20,19 @@ MAIN="$SCRATCH/main"
 git init -q "$MAIN" && git -C "$MAIN" config user.email t@t && git -C "$MAIN" config user.name t
 echo base > "$MAIN/tracked.txt" && git -C "$MAIN" add tracked.txt && git -C "$MAIN" commit -q -m "chore: init"
 WTPARENT="$(dirname "$(cd "$MAIN" && pwd -P)")" # 物理路径：git 回报物理 getcwd（symlink 平台防假红）
-# A1 铸名形状（直执——钉 shebang/exec-bit 契约）
-n1="$("$WTNEW" -m -C "$MAIN" a1-b1)"; rc1=$?
-[ "$rc1" -eq 0 ] && printf '%s' "$n1" | grep -Eq '^main__wt-a1-b1__[0-9]{8}-[0-9a-f]{4}$' \
-  && ok "A1 铸名形状 REPO__wt-TYPE-BRIEF__8位时间戳-4hex（后缀恒在场）: $n1" || bad "A1 铸名形状异常: rc=$rc1 name=$n1"
+# A1 铸名形状（直执——钉 shebang/exec-bit 契约；夹具 ok 行逐行验形，REPO 占位符替换实仓名）
+a1_bad=0; a1_n=0
+while IFS=$'\t' read -r in1 verdict exp1; do
+  case "$in1" in "" | \#*) continue ;; esac
+  [ "$verdict" = "ok" ] || continue
+  a1_n=$((a1_n + 1))
+  n1="$("$WTNEW" -m -C "$MAIN" "$in1")"; rc1=$?
+  if [ "$rc1" -ne 0 ] || ! printf '%s' "$n1" | grep -Eq "${exp1/REPO/main}"; then
+    a1_bad=1; bad "A1 铸名形状异常 [$in1]: rc=$rc1 name=$n1 expect=$exp1"
+  fi
+done < "$FIXTURE"
+[ "$a1_n" -ge 1 ] || { a1_bad=1; bad "A1 夹具 0 ok 行（空转假绿防线）"; }
+[ "$a1_bad" -eq 0 ] && ok "A1 铸名形状（夹具 $a1_n ok 行，REPO__wt-TYPE-BRIEF__8位时间戳-4hex 后缀恒在场，直执钉 shebang/exec-bit）"
 # A2 撞名自愈：mock 钉死铸名输出（子 shell scoped——赋值语句形前缀会驻留 shell 污染后续用例）
 MOCK="$SCRATCH/mockbin"; mkdir -p "$MOCK"
 printf '#!/bin/sh\nprintf "01020304\\n"\n' > "$MOCK/date"; chmod +x "$MOCK/date"
@@ -47,24 +58,30 @@ case "$p3" in
     [ "$rc3" -eq 0 ] && [ -d "$p3" ] && ok "A3 绝对路径落点＝主仓同级父目录（-C 相对路径免疫）: $p3" || bad "A3 创建失败: rc=$rc3 $p3" ;;
   *) bad "A3 落点形状/位置异常: rc=$rc3 marker=$p3" ;;
 esac
-# A4 -m 仅铸名：单行纯名输出、无标记、零创建（目录与分支均不存在）
-out4="$(bash "$WTNEW" -m -C "$MAIN" a4-b4)"; rc4=$?
+# A4 -m 仅铸名（夹具第 2 ok 行）：单行纯名输出、无标记、零创建（目录与分支均不存在）
+in4="$(awk -F'\t' '$2=="ok"{c++; if (c == 2) { print $1; exit }}' "$FIXTURE")"
+exp4="$(awk -F'\t' '$2=="ok"{c++; if (c == 2) { print $3; exit }}' "$FIXTURE")"; exp4="${exp4/REPO/main}"
+out4="$(bash "$WTNEW" -m -C "$MAIN" "$in4")"; rc4=$?
 [ "$rc4" -eq 0 ] && [ "$(printf '%s\n' "$out4" | wc -l)" -eq 1 ] \
-   && printf '%s' "$out4" | grep -Eq '^main__wt-a4-b4__[0-9]{8}-[0-9a-f]{4}$' \
+   && printf '%s' "$out4" | grep -Eq "$exp4" \
    && ! printf '%s' "$out4" | grep -q "WT-REGISTER" \
-   && ! ls -d "$WTPARENT"/main__wt-a4-b4__* >/dev/null 2>&1 \
+   && ! ls -d "$WTPARENT"/main__wt-"$in4"__* >/dev/null 2>&1 \
    && ! git -C "$MAIN" rev-parse -q --verify "refs/heads/$out4" >/dev/null 2>&1 \
-   && ok "A4 -m 仅铸名单行打印、零创建零标记: $out4" || bad "A4 -m 行为异常: rc=$rc4 out=$out4"
-# A5 参数违规（空白/斜杠/无连字符/空段/refname 禁字）exit≠0 且拒因教公式
-a5_bad=0
-for arg5 in "a b" "a/b" "nodash" "-lead" "trail-" "a..b-x"; do
-  if bash "$WTNEW" -C "$MAIN" "$arg5" >/dev/null 2>"$SCRATCH/a5.err"; then
-    a5_bad=1; bad "A5 违规参数未拦: [$arg5]"
-  elif ! grep -q "__wt-" "$SCRATCH/a5.err"; then
-    a5_bad=1; bad "A5 拒因未教公式: [$arg5] $(cat "$SCRATCH/a5.err")"
+   && ok "A4 -m 仅铸名单行打印、零创建零标记: $out4" || bad "A4 -m 行为异常: rc=$rc4 out=$out4 in=$in4"
+# A5 参数违规（夹具 reject 行：空白/斜杠/无连字符/空段/refname 禁字）exit≠0 且拒因教公式
+a5_bad=0; a5_n=0
+while IFS=$'\t' read -r in5 verdict exp5; do
+  case "$in5" in "" | \#*) continue ;; esac
+  [ "$verdict" = "reject" ] || continue
+  a5_n=$((a5_n + 1))
+  if bash "$WTNEW" -C "$MAIN" "$in5" >/dev/null 2>"$SCRATCH/a5.err"; then
+    a5_bad=1; bad "A5 违规参数未拦: [$in5]"
+  elif ! grep -q "$exp5" "$SCRATCH/a5.err"; then
+    a5_bad=1; bad "A5 拒因未含 [$exp5]: [$in5] $(cat "$SCRATCH/a5.err")"
   fi
-done
-[ "$a5_bad" -eq 0 ] && ok "A5 参数违规（空白/斜杠/无连字符/空段/refname 禁字）全拦＋拒因教公式"
+done < "$FIXTURE"
+[ "$a5_n" -ge 1 ] || { a5_bad=1; bad "A5 夹具 0 reject 行（空转假绿防线）"; }
+[ "$a5_bad" -eq 0 ] && ok "A5 参数违规（夹具 $a5_n reject 行）全拦＋拒因教公式"
 # A6 钩子集成：真实创建一枚 worktree，before 不拦铸名命令＋after 解析真实 stdout 标记
 # → guard-debug.log 留痕 janitor registered (wt-new) <path> sid=<sid>（三形状逐 sid＋负控）
 BRIEF6="b6$(printf '%04x' $((RANDOM % 65536)))"

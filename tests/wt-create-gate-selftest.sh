@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # wt-create-gate-selftest.sh — git-guard worktree_create 工具腿语义翻转自检（v2.7，2026-12-24）
 # A1 合规 name 放行（base 现行拦断言被 tool 早退吞成 no-op 放行一切 → 本文件拦用例 base 红＝判别力）；
-# A2 非公式 name 拦＋拒因含 __wt- 公式关键字；A3 缺 name 拦；A4 变量间接拦＋公式＋shell 双出路；
-# A5 同判性（同一 name 走工具面与腿② shell add 结论一致）；A6 工具面合规调用 janitor 入册（F1①）
-# ＋F6 allow 留痕；A7 共享谓词禁空白两面部拒；A8 既有两 selftest 回归
+# A2 非公式非编码 name 拦＋拒因含 __wt- 双形态关键字；A2d 编码名放行（v2.9 T1 accept 集扩展，
+# strategy 代铸）；A3 缺 name 拦；A4 变量间接拦＋公式＋shell 双出路；A5 同判性（公式 name 两面一致；
+# 编码名两面有意分叉——工具面放行走 strategy，shell 面拒——双出路教学覆盖）；A6 工具面合规调用
+# janitor 入册（F1①）＋F6 allow 留痕；A7 共享谓词禁空白两面部拒；A8 既有两 selftest 回归
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/git-guard/git-guard.ts"
@@ -40,7 +41,8 @@ const want = async (tag: string, allow: boolean, tool: string, input: any, must:
 };
 const create = (name: string) => ({ code: 'await tools.opencode.worktree_create({ name: "' + name + '" })' });
 await want("A1 compliant-allow", true, "execute", create("$OKNAME"));
-await want("A2 non-formula", false, "execute", create("my-feature-branch"));
+await want("A2 non-formula-no-dash", false, "execute", create("plainbranch"));
+await want("A2d encoding-allow", true, "execute", create("my-feature-branch")); // v2.9 编码名放行（strategy 代铸，jsonl 入册）
 await want("A2b pure-mention", false, "execute", { code: "// worktree_create 由守卫管辖，落位见 docs" });
 await want("A2c multi-call-allow", true, "execute", { code: 'await tools.opencode.worktree_create({ name: "main__wt-m1__04040404" }); await tools.opencode.worktree_create({ name: "main__wt-m2__04040404-aaaa" })' });
 await want("A3 missing-name", false, "execute", { code: "await tools.opencode.worktree_create({})" });
@@ -48,17 +50,17 @@ await want("A4 indirect", false, "execute", { code: "const n = branchName(); awa
 await want("A6 tool-register", true, "execute", create("$TNAME"));
 await want("A5 tool-compliant", true, "execute", create("$OKNAME"));
 await want("A5 shell-compliant", true, "bash", { command: "git worktree add ../$OKNAME -b wt/a5" });
-await want("A5 tool-bad", false, "execute", create("plain-branch"));
-await want("A5 shell-bad", false, "bash", { command: "git worktree add ../plain-branch" });
+await want("A5 tool-bad", false, "execute", create("plainbranch"));
+await want("A5 shell-bad", false, "bash", { command: "git worktree add ../plainbranch" });
 await want("A7 tool-whitespace", false, "execute", create("main__wt-a b__12345678"));
 await want("A7 shell-whitespace", false, "bash", { command: "git worktree add ../main__wt-a b__12345678" });  // 结构性：空白名在 shell 面被分词，拒因走公式分支——禁空白的谓词判别力在工具面（wtNameOk 直判）
 cleanup();
 console.log("wtc-ok");
 EOF
-if out="$(bun run "$SCRATCH/wtc.ts" 2>&1)"; then
-  n=$(echo "$out" | grep -c "^PASS ")  # 聚合断言：13 全 PASS＋收尾标（任一失败即非零退出回显细节）
-  if [ "$n" -eq 13 ] && echo "$out" | grep -q "wtc-ok" && ! echo "$out" | grep -qE "FALSE-BLOCK|NOT-GATED|BAD-DENY"; then
-    ok "行为矩阵 13 断言全绿（A1 合规放行／A2 非公式＋A2b 纯提及／A2c 多调用点／A3 缺 name／A4 间接双出路／A5 同判性／A6 入册放行／A7 禁空白两面部拒）"
+if out="$(WT_STRATEGY_TS="$PLUGIN" bun run "$SCRATCH/wtc.ts" 2>&1)"; then
+  n=$(echo "$out" | grep -c "^PASS ")  # 聚合断言：14 全 PASS＋收尾标（任一失败即非零退出回显细节）
+  if [ "$n" -eq 14 ] && echo "$out" | grep -q "wtc-ok" && ! echo "$out" | grep -qE "FALSE-BLOCK|NOT-GATED|BAD-DENY"; then
+    ok "行为矩阵 14 断言全绿（A1 合规放行／A2 非公式非编码＋A2b 纯提及／A2c 多调用点／A2d 编码名放行／A3 缺 name／A4 间接双出路／A5 同判性／A6 入册放行／A7 禁空白两面部拒）"
   else
     bad "行为矩阵断言数或状态异常（n=$n）: $out"
   fi
