@@ -127,17 +127,20 @@ export default {
       const re = /worktree_create\s*\(/g;
       for (let m; (m = re.exec(text)); ) {
         const nxt = text.indexOf("worktree_create", re.lastIndex);
-        const seg = text.slice(re.lastIndex, nxt === -1 ? re.lastIndex + 240 : nxt);
-        const lit = /name\s*:\s*(["'`])((?:(?!\1).)*)\1/.exec(seg);
+        // 窗口两向均封顶 240：后文再有提及时不无限延伸，防无关 name 字面量误归本调用点
+        const seg = text.slice(re.lastIndex, Math.min(nxt === -1 ? text.length : nxt, re.lastIndex + 240));
+        const lit = /\bname\s*:\s*(["'`])((?:(?!\1).)*)\1/.exec(seg);
         if (lit && !(lit[1] === "`" && lit[2].includes("${")) && !/^\s*\+/.test(seg.slice(lit.index + lit[0].length))) {
           out.push({ kind: "lit", name: lit[2] });
-        } else if (/name\s*:/.test(seg)) {
-          out.push({ kind: "ind" });
+        } else if (/\bname\s*:/.test(seg) || /\bname\b\s*[,}]/.test(seg) || /\{\s*\.\./.test(seg)) {
+          out.push({ kind: "ind" }); // 简写 {name}／展开 {...opts}＝变量间接非缺 name；\b 防 dirname/filename 等尾缀误吞
         } else {
           out.push({ kind: "none" });
         }
       }
-      if (text.split("worktree_create").length - 1 > out.length) out.push({ kind: "none" }); // 提及/别名/括号访问：无可校验调用点
+      // 纯提及/别名/括号访问（零调用点）才按缺 name 拦（fail-close 沿用 v2.5）；
+      // 提及与调用点并存时以调用点判定，合规调用不因旁文提及误拦
+      if (!out.length && text.includes("worktree_create")) out.push({ kind: "none" });
       return out;
     };
 
@@ -250,11 +253,11 @@ export default {
       return dir || "";
     };
 
-    const registerWt = (sid, mainRoot, absp) => {
+    const registerWt = (sid, mainRoot, absp, tag = "v2.3") => {
       if (!wtBySid.has(sid)) wtBySid.set(sid, new Map());
       capFifo(wtBySid);
       wtBySid.get(sid).set(absp, { mainRoot, ts: Date.now(), pending: true });
-      logF(`[${new Date().toISOString()}] janitor registered (v2.3) ${absp} sid=${sid}`); // 低频事件，无条件留痕（可观测性）
+      logF(`[${new Date().toISOString()}] janitor registered (${tag}) ${absp} sid=${sid}`); // 低频事件，无条件留痕（可观测性；tag 区分注册面，F6 排查用）
     };
     const registerWorktree = async (sid, cmd) => {
       try {
@@ -277,7 +280,7 @@ export default {
       if (!dir) return;
       const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
       if (root === null) return; // 会话目录非仓：无从谈起主仓
-      for (const name of names) registerWt(sid, root.trim(), resolve(dirname(root.trim()), name));
+      for (const name of names) registerWt(sid, root.trim(), resolve(dirname(root.trim()), name), "v2.7-tool");
     };
 
     // git add 冲突标记咽喉闸：add 是入库咽喉，化石标记（<{7}/>{7} 起行）在此拦，孤立
@@ -668,16 +671,18 @@ export default {
               continue;
             }
             if (c.kind === "ind") dbg(`anchor-fallback wt-create name 间接，无法静态取字面: ${String(event.input.code).slice(0, 80)}`);
-            wblock =
-              c.kind === "ind"
-                ? WT_CREATE_DENY("name 为变量间接，无法静态校验", true)
-                : WT_CREATE_DENY(c.kind === "lit" ? `name「${c.name}」不合公式` : "缺 name 实参——工具生成名必非公式（确定违规）", false);
+            if (c.kind === "ind") wblock = WT_CREATE_DENY("name 为变量间接，无法静态校验", true);
+            else if (c.kind === "lit") wblock = WT_CREATE_DENY(`name「${c.name}」不合公式`, false);
+            else wblock = WT_CREATE_DENY("缺 name 实参——工具生成名必非公式（确定违规）", false);
             break;
           }
         } catch (e) {
           logF(`[${new Date().toISOString()}] wt-create face evaluation failed, fail-open: ${e?.message}`);
         }
-        if (wblock) throw new Error(wblock);
+        if (wblock) {
+          if (debug) logF(`[${new Date().toISOString()}] BLOCK execute-face worktree_create`); // 拦截留痕同各面（F6 排查口径）
+          throw new Error(wblock);
+        }
         if (names.length) {
           // F6 挂账：config 未部署期工具面落位盲区——name 合规放行，但落位由全局
           // worktree.directory=".." 保合规，未部署期可能落 opencode 内部存储；

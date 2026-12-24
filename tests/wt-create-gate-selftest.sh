@@ -18,7 +18,9 @@ MAIN="$SCRATCH/main"
 git init -q "$MAIN" && git -C "$MAIN" config user.email t@t && git -C "$MAIN" config user.name t
 echo base > "$MAIN/tracked.txt" && git -C "$MAIN" add tracked.txt && git -C "$MAIN" commit -q -m "chore: init"
 OKNAME="main__wt-feat-a__01010101"
-TNAME="main__wt-tool6__02020202"  # A6 专用：与 A5 shell 面注册路径区分，日志断言无歧义
+# A6 专用：与 A5 shell 面注册路径区分＋4 位随机后缀（合规公式 [-4位随机]）运行唯一——
+# guard-debug.log 持久共享不截断，固定名会让 F6 断言被上次运行的陈旧行假绿
+TNAME="main__wt-tool6__02020202-$(printf '%04x' $((RANDOM % 65536)))"
 
 cat > "$SCRATCH/wtc.ts" <<EOF
 let cb: any = null;
@@ -39,6 +41,8 @@ const want = async (tag: string, allow: boolean, tool: string, input: any, must:
 const create = (name: string) => ({ code: 'await tools.opencode.worktree_create({ name: "' + name + '" })' });
 await want("A1 compliant-allow", true, "execute", create("$OKNAME"));
 await want("A2 non-formula", false, "execute", create("my-feature-branch"));
+await want("A2b pure-mention", false, "execute", { code: "// worktree_create 由守卫管辖，落位见 docs" });
+await want("A2c multi-call-allow", true, "execute", { code: 'await tools.opencode.worktree_create({ name: "main__wt-m1__04040404" }); await tools.opencode.worktree_create({ name: "main__wt-m2__04040404-aaaa" })' });
 await want("A3 missing-name", false, "execute", { code: "await tools.opencode.worktree_create({})" });
 await want("A4 indirect", false, "execute", { code: "const n = branchName(); await tools.opencode.worktree_create({ name: n })" }, ["[git-guard]", "__wt-", "shell"]);
 await want("A6 tool-register", true, "execute", create("$TNAME"));
@@ -47,14 +51,14 @@ await want("A5 shell-compliant", true, "bash", { command: "git worktree add ../$
 await want("A5 tool-bad", false, "execute", create("plain-branch"));
 await want("A5 shell-bad", false, "bash", { command: "git worktree add ../plain-branch" });
 await want("A7 tool-whitespace", false, "execute", create("main__wt-a b__12345678"));
-await want("A7 shell-whitespace", false, "bash", { command: "git worktree add ../main__wt-a b__12345678" });
+await want("A7 shell-whitespace", false, "bash", { command: "git worktree add ../main__wt-a b__12345678" });  // 结构性：空白名在 shell 面被分词，拒因走公式分支——禁空白的谓词判别力在工具面（wtNameOk 直判）
 cleanup();
 console.log("wtc-ok");
 EOF
 if out="$(bun run "$SCRATCH/wtc.ts" 2>&1)"; then
-  n=$(echo "$out" | grep -c "^PASS ")  # 聚合断言：11 全 PASS＋收尾标（任一失败即非零退出回显细节）
-  if [ "$n" -eq 11 ] && echo "$out" | grep -q "wtc-ok" && ! echo "$out" | grep -qE "FALSE-BLOCK|NOT-GATED|BAD-DENY"; then
-    ok "行为矩阵 11 断言全绿（A1 合规放行／A2 非公式拒因／A3 缺 name／A4 间接双出路／A5 同判性／A6 入册放行／A7 禁空白两面部拒）"
+  n=$(echo "$out" | grep -c "^PASS ")  # 聚合断言：13 全 PASS＋收尾标（任一失败即非零退出回显细节）
+  if [ "$n" -eq 13 ] && echo "$out" | grep -q "wtc-ok" && ! echo "$out" | grep -qE "FALSE-BLOCK|NOT-GATED|BAD-DENY"; then
+    ok "行为矩阵 13 断言全绿（A1 合规放行／A2 非公式＋A2b 纯提及／A2c 多调用点／A3 缺 name／A4 间接双出路／A5 同判性／A6 入册放行／A7 禁空白两面部拒）"
   else
     bad "行为矩阵断言数或状态异常（n=$n）: $out"
   fi
@@ -62,9 +66,13 @@ else
   bad "行为断言失败: $out"
 fi
 
-# A6（续）＋F6：工具面注册态落盘可观测——janitor 入册含落位路径（主仓父目录/name）＋allow 留痕
+# A6（续）＋F6：工具面注册态落盘可观测——janitor 入册含落位路径（主仓父目录/name）＋allow 留痕。
+# 期望路径取 MAIN 物理路径（git rev-parse 回报 getcwd 物理形态，TMPDIR 含 symlink 平台上逻辑路径会假红）
 LOG="${TMPDIR:-/tmp}/opencode/git-guard/guard-debug.log"
-if grep -q "janitor registered (v2.3) $SCRATCH/$TNAME " "$LOG" 2>/dev/null && grep -q "native worktree_create allowed names=$TNAME" "$LOG" 2>/dev/null; then
+WTPARENT="$(dirname "$(cd "$MAIN" && pwd -P)")"
+if [ ! -f "$LOG" ]; then
+  bad "A6 日志文件不存在: $LOG（logF 落盘链路断，勿与条目缺失混谈）"
+elif grep -q "janitor registered (v2.7-tool) $WTPARENT/$TNAME " "$LOG" && grep -q "native worktree_create allowed names=$TNAME sid=" "$LOG"; then
   ok "A6 工具面合规调用 janitor 入册含落位路径（F1①）＋F6 allow 留痕"
 else
   bad "A6 注册态/留痕缺失（janitor registered $TNAME 或 allowed names 未落盘）"
