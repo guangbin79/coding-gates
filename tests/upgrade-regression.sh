@@ -30,9 +30,9 @@ if [ "${#failed[@]}" -gt 0 ]; then
   echo "upgrade-regression: ${#failed[@]} 失败 / $pass 通过：${failed[*]}"
   exit 1
 fi
-ver="$(opencode --version 2>/dev/null | head -1)"
+ver="$(opencode --version 2>/dev/null | awk 'NF{print;exit}')" # 取首个非空行：对齐插件端 stdout.trim().split("\n")[0]，防空行致 fail-open 永不消音
 ver="${ver#"${ver%%[![:space:]]*}"}"; ver="${ver%"${ver##*[![:space:]]}"}" # 与插件端 trim 对齐，防 CRLF 尾白致指纹永不匹配
-if [ -z "$ver" ] || [ "$SENTINEL_HOME" = "/.local/share/opencode/upgrade-sentinel" ]; then
+if [ -z "$ver" ] || { [ -z "${UPGRADE_SENTINEL_HOME:-}" ] && [ -z "${HOME:-}" ]; }; then
   echo "upgrade-regression: 全绿（$pass 通过），但 opencode --version 不可达或指纹目录不可定（HOME 缺失且无覆盖），指纹未更新（fail-open）" >&2
   exit 0
 fi
