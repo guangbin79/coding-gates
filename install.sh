@@ -6,6 +6,7 @@
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
 # syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖，有映射缺失先 try_install 自动安装）与 bun（.ts 语法裁决器，无映射只提示不代装）
 # （GATES_AUTO_INSTALL=0 豁免：跳过一切安装尝试恢复纯提示，沙箱/验证门专用），复检仍缺 stderr 提示不拦截。
+# formal-verify 目标附加探测 esbmc/crosshair（缺失先代装：esbmc pinned v8.9 release zip 自定义安装进 ~/.local/opt＋软链、crosshair 走 pipx——pipx 缺失只提示；GATES_AUTO_INSTALL=0 豁免同上），复检仍缺 stderr 提示不拦截。
 set -euo pipefail
 
 usage() {
@@ -159,15 +160,52 @@ deps_hint() {
   return 0
 }
 
-# fv_hint：探测 formal-verify 运行时依赖（esbmc C/C++ 臂、crosshair Python 臂），缺失 stderr 一行提示；
-# 恒返回 0——不代装、不拦截（仅 formal-verify 分支调用；缺工具对应臂运行时 SKIP fail-open）。
+# fv_install_esbmc：esbmc 代装（无 apt 映射不可复用 try_install）——pinned v8.9 release zip：
+# curl 下载→unzip 进 ~/.local/opt/esbmc-v8.9→ln -sf release/bin/esbmc 进 ~/.local/bin；
+# 已解压跳过下载只补软链（幂等重跑）；任一步失败 stderr 一行提示不拦截（恒 return 0；mktemp 目录用后清理）。
+fv_install_esbmc() {
+  local opt="$HOME/.local/opt/esbmc-v8.9" tmp=""
+  mkdir -p "$opt" "$BIN" 2>/dev/null || true
+  if [ -x "$opt/release/bin/esbmc" ]; then
+    ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null || true # 幂等重跑：已解压只补软链
+    return 0
+  fi
+  if command -v curl >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && tmp="$(mktemp -d 2>/dev/null)" \
+    && curl -fsSL https://github.com/esbmc/esbmc/releases/download/v8.9/esbmc-linux.zip -o "$tmp/esbmc-linux.zip" \
+    && unzip -q "$tmp/esbmc-linux.zip" -d "$opt" \
+    && ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null; then
+    :
+  else
+    echo "提示：esbmc 代装失败（缺 curl/unzip 或下载/解压）——对应臂运行时 SKIP 不拦截；手工见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）" >&2 || true
+  fi
+  [ -z "$tmp" ] || rm -rf "$tmp" 2>/dev/null || true
+  return 0
+}
+
+# fv_hint：探测 formal-verify 运行时依赖（esbmc C/C++ 臂、crosshair Python 臂），缺失先代装
+# （GATES_AUTO_INSTALL=0 豁免跳过一切安装尝试——deps_hint 同款；esbmc 走 fv_install_esbmc 自定义安装，
+# crosshair 走 pipx 且 pipx 本身缺失不代装只提示），复检仍缺 stderr 一行提示；
+# 恒返回 0——不拦截（仅 formal-verify 分支调用；缺工具对应臂运行时 SKIP fail-open）。
 fv_hint() {
-  local missing=""
+  local missing="" remain="" t px=""
   command -v esbmc >/dev/null 2>&1 || missing="esbmc"
-  command -v crosshair >/dev/null 2>&1 || missing="${missing:+$missing、}crosshair"
+  command -v crosshair >/dev/null 2>&1 || missing="${missing:+$missing }crosshair"
   [ -n "$missing" ] || return 0
+  if [ "${GATES_AUTO_INSTALL:-1}" != "0" ]; then
+    # shellcheck disable=SC2086 # 缺失清单空格分词逐项代装（deps_hint 同款）
+    for t in $missing; do
+      case "$t" in
+        esbmc) fv_install_esbmc ;;
+        crosshair) if command -v pipx >/dev/null 2>&1; then pipx install crosshair-tool >/dev/null 2>&1 || true; fi ;;
+      esac
+    done
+  fi
+  # shellcheck disable=SC2086
+  for t in $missing; do command -v "$t" >/dev/null 2>&1 || remain="${remain:+$remain、}$t"; done
+  [ -n "$remain" ] || return 0
   # 提示尽力而为：stderr 不可写（如 2>&-）时吞掉写失败，不改安装器退出码（deps_hint 同款守卫）
-  echo "提示：formal-verify 缺失运行时工具（$missing）——对应臂运行时 SKIP 不拦截；esbmc 见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin），crosshair 用 pipx install crosshair-tool" >&2 || true
+  case "$remain" in *crosshair*) command -v pipx >/dev/null 2>&1 || px="（本机缺 pipx，不代装 pipx）" ;; esac
+  echo "提示：formal-verify 缺失运行时工具（$remain）$px——对应臂运行时 SKIP 不拦截；esbmc 见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin），crosshair 用 pipx install crosshair-tool" >&2 || true
   return 0
 }
 

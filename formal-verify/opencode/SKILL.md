@@ -41,4 +41,5 @@ FV_TIMEOUT=300 formal-verify core.c     # FV_TIMEOUT 封顶单文件秒数，缺
 
 - ESBMC：GitHub release v8.9 下载 esbmc-linux.zip，解压后 `ln -sf <release>/bin/esbmc ~/.local/bin/esbmc`（无 sudo）
 - CrossHair：`pipx install crosshair-tool`
+- install.sh formal-verify 在非豁免态（GATES_AUTO_INSTALL≠0）缺依赖会自动代装：esbmc＝pinned v8.9 release zip（约 323MB 下载）解压进 ~/.local/opt 并软链，crosshair＝pipx install；GATES_AUTO_INSTALL=0 恢复纯提示
 - worker 机缺工具 fail-open：对应臂 SKIP＋stderr 一行提示，不代装、不拦截
