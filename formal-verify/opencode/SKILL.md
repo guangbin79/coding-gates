@@ -15,8 +15,8 @@ description: Use ONLY when the change is high-risk C/C++/Python code (memory saf
 ## 怎么跑
 
 ```bash
-formal-verify.sh <file> [file...]          # 经 ~/.local/bin（部署名）或 skill 目录内脚本
-FV_TIMEOUT=300 formal-verify.sh core.c     # FV_TIMEOUT 封顶单文件秒数，缺省 120
+formal-verify <file> [file...]          # 部署名（install.sh 链接 ~/.local/bin/formal-verify）；仓内路径 bash formal-verify/opencode/formal-verify.sh
+FV_TIMEOUT=300 formal-verify core.c     # FV_TIMEOUT 封顶单文件秒数，缺省 120
 ```
 
 退出码：`0`=全 PASS/SKIP；`1`=存在 FAIL；`64`=无参数。
