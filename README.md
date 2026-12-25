@@ -25,7 +25,7 @@ cd coding-gates
 ./install.sh ocr-lint-rules  # deploys 1 symlink (global ocr review rules)
 ```
 
-No args or a bad arg prints usage and exits non-zero. A target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）」 and exit 1 — your existing tooling is never clobbered; in-repo or missing targets are (re-)linked idempotently; restart opencode (or reload plugins) after installing.
+No args or a bad arg prints usage and exits non-zero. A target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」 and exit 1 — your existing tooling is never clobbered; in-repo or missing targets are (re-)linked idempotently; restart opencode (or reload plugins) after installing.
 
 ## Components
 
