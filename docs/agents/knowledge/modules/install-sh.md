@@ -6,6 +6,8 @@
 - 提示输出守纪律：内建 echo（勿引外部 cat——PATH 缺件 rc=127）＋ `|| true`（stderr 不可写如 `2>&-` 时保「恒 0 不拦截」契约）。
 - 依赖探测勿用 `command -v`：它会静默跳过 PATH 中非可执行的同名占位、继续命中后方真件——假 binary 隔离（前置非可执行占位）随之失效，且「全工具在须静默」与「占位须提示」两断言同 PATH 下矛盾无解。用 probe 首命中裁决：逐目录扫描取首个含同名文件者，非可执行即缺失（2026-12-14 ag-44b9ba 实证：fakebin 臂真 shellcheck 可达致静默假绿）。
 - 自动安装纪律：缺件安装仅经 `try_install`（sudo -n apt-get / pip3 --user，输出全吞、成败由复检裁定）；`GATES_AUTO_INSTALL=0` 为豁免开关——沙箱/验证门路径一律经它走纯提示分支，绝不触发真实 apt/pip。
+- fv 分支代装（2026-12-25 ag-6b2e229d 实证）：esbmc 无 apt 映射不可复用 try_install，走自定义 `fv_install_esbmc`——pinned v8.9 release zip＋GitHub API 资产 digest 嵌入 `sha256sum -c` 校验（pinned URL 只钉版本不钉内容，产物落 PATH 被例行执行须钉内容）＋ `.install-ok` 完成标记（快路径凭 `[ -x ] && [ -f stamp ]`，中断残树无 stamp 重跑自动重装修复；stamp 用 `: > file` builtin 重定向，零新增外部依赖）＋ Linux guard（Linux ELF 装到他平台反噬 fail-open）＋ `$BIN/esbmc` 异源 fail-open 守卫（link() 同源纪律）。crosshair 走 pipx（pipx 本身缺失不代装只提示）。fv 探测保 `command -v`（依据＝agora 派发单 ag-6b2e229d-83f929 goal 逐字「幂等：command -v 已在位→跳过」，契约文本在 plaza task page 非仓内可锚）与上条 probe 纪律刻意分叉；解钉后建议统一 probe——selftest §3 假件均 chmod +x，probe 兼容无技术障碍。
+- hermetic stubbin 测试纪律（tests/formal-verify-install-selftest.sh 先例）：stubbin 面二分——安装器分支外部件逐件处置，**要放行的软链真身、要替换的写成 stub 脚本占位**（curl/unzip/pipx/sha256sum 系占位勿软链真身，否则离线自测触发真实下载）；软链清单再并上 **stub 脚本自身调用的工具**（实证两撞：stub 内 chmod 不在链→stub 非 0 退出→安装误报失败；后安装器用 touch 又撞一次，改 `: >` builtin 免链）。stub 记 marker 文件供断言调用次数（幂等断言＝标记数不增）。
 
 ## 验收口径
 - `bash -n install.sh && shellcheck -x -S warning install.sh && bash tests/install_sandbox.sh` 三连绿为 install.sh 变更的最小门。

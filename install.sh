@@ -167,17 +167,15 @@ fv_install_esbmc() {
   [ "$(uname -s)" = "Linux" ] || { echo "提示：esbmc 代装仅 Linux（当前 $(uname -s)）——跳过，对应臂运行时 SKIP 不拦截" >&2 || true; return 0; } # Linux ELF：他平台装了也是死二进制反噬 fail-open
   if [ -e "$BIN/esbmc" ] && [ "$(readlink -f "$BIN/esbmc" 2>/dev/null)" != "$opt/release/bin/esbmc" ]; then echo "提示：$BIN/esbmc 异源已存在——跳过软链不覆盖（link() 同源纪律，fail-open 不拦截）" >&2 || true; return 0; fi
   mkdir -p "$opt" "$BIN" 2>/dev/null || true # 兜底建目录：失败由后续链落失败提示
-  if [ -x "$opt/release/bin/esbmc" ]; then
-    ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null || true # 幂等重跑：已解压只补软链
-    return 0
-  fi
+  if [ -x "$opt/release/bin/esbmc" ] && [ -f "$opt/.install-ok" ]; then ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null || true; return 0; fi # 幂等重跑：解压完成（stamp）才只补软链——中断残树无 stamp 走重装修复
   if command -v curl >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && tmp="$(mktemp -d 2>/dev/null)" \
     && curl -fsSL --connect-timeout 15 --speed-time 30 --speed-limit 10240 https://github.com/esbmc/esbmc/releases/download/v8.9/esbmc-linux.zip -o "$tmp/esbmc-linux.zip" \
+    && printf '%s  %s\n' "883c96da91183c53225a1b8d063e9351f8e7049c6add30d2eb6dbfe13add90c3" "$tmp/esbmc-linux.zip" | sha256sum -c --status - \
     && unzip -qo "$tmp/esbmc-linux.zip" -d "$opt" \
-    && [ -x "$opt/release/bin/esbmc" ] && ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null; then
+    && [ -x "$opt/release/bin/esbmc" ] && ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null && : > "$opt/.install-ok" 2>/dev/null; then
     :
   else
-    echo "提示：esbmc 代装失败（缺 curl/unzip 或下载/解压）——对应臂运行时 SKIP 不拦截；手工见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）" >&2 || true
+    echo "提示：esbmc 代装失败（缺 curl/sha256sum/unzip 或下载/校验/解压）——对应臂运行时 SKIP 不拦截；手工见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）" >&2 || true
   fi
   [ -z "$tmp" ] || rm -rf "$tmp" 2>/dev/null || true # mktemp 临时目录用后清理：失败不拦截
   return 0

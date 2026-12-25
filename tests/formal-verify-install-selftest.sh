@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# formal-verify-install-selftest.sh — install.sh formal-verify 代装离线自测：沙箱 HOME=mktemp＋PATH 全 hermetic（stubbin，不含真机
-# ~/.local/bin）；stub curl/unzip/pipx 追加标记替代真实下载安装（unzip 仿真解压出 release/bin/esbmc、pipx 落假 crosshair 供复检）。
+# formal-verify-install-selftest.sh — install.sh fv 代装离线自测：HOME=mktemp＋PATH 全 hermetic；stub curl/unzip/pipx/sha256sum 追加标记替代真实下载安装（unzip 仿真解压、pipx 落假 crosshair 供复检）。
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 passed=0 failed=0
@@ -15,7 +14,8 @@ mk_stubbin() {
   printf '#!/usr/bin/env bash\necho curl >> %q/curl\n' "$m" > "$s/stubbin/curl"
   printf '#!/usr/bin/env bash\necho unzip >> %q/unzip\nmkdir -p %q/release/bin\nprintf "#!/usr/bin/env bash\\n" > %q/release/bin/esbmc\nchmod +x %q/release/bin/esbmc\n' "$m" "$s/.local/opt/esbmc-v8.9" "$s/.local/opt/esbmc-v8.9" "$s/.local/opt/esbmc-v8.9" > "$s/stubbin/unzip"
   printf '#!/usr/bin/env bash\necho pipx >> %q/pipx\nprintf "#!/usr/bin/env bash\\n" > %q/.local/bin/crosshair\nchmod +x %q/.local/bin/crosshair\n' "$m" "$s" "$s" > "$s/stubbin/pipx"
-  chmod +x "$s/stubbin/curl" "$s/stubbin/unzip" "$s/stubbin/pipx"
+  printf '#!/usr/bin/env bash\necho sha256sum >> %q/sha256sum\nexit 0\n' "$m" > "$s/stubbin/sha256sum"
+  chmod +x "$s/stubbin/curl" "$s/stubbin/unzip" "$s/stubbin/pipx" "$s/stubbin/sha256sum"
 }
 
 # ---- 1. GATES_AUTO_INSTALL=0 豁免：零安装尝试（无标记）＋两软链照常＋纯提示 ----
@@ -29,7 +29,7 @@ fi
 # ---- 2. 开关缺省＋依赖缺失：stub 被调（§1 零尝试故标记恰各 1）＋复检过无提示 ----
 out="$(PATH="$SBX/stubbin:$SBX/.local/bin" HOME="$SBX" bash "$REPO/install.sh" formal-verify 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(wc -l < "$SBX/marks/curl")" -eq 1 ] && [ "$(wc -l < "$SBX/marks/unzip")" -eq 1 ] && [ "$(wc -l < "$SBX/marks/pipx")" -eq 1 ] \
-  && [ -L "$SBX/.local/bin/esbmc" ] && ! printf '%s\n' "$out" | grep -q '缺失运行时工具'; then pass; else fail "缺省代装 stub 被调+复检过 (rc=$rc)"; fi
+  && [ "$(wc -l < "$SBX/marks/sha256sum")" -eq 1 ] && [ -L "$SBX/.local/bin/esbmc" ] && ! printf '%s\n' "$out" | grep -q '缺失运行时工具'; then pass; else fail "缺省代装 stub 被调+复检过 (rc=$rc)"; fi
 
 # ---- 3. 依赖已在位（fakebin 前置 PATH 注入假 esbmc/crosshair）：零安装尝试 ----
 mk_stubbin "$SBX2" "$SBX2/marks"; mkdir -p "$SBX2/fakebin"
