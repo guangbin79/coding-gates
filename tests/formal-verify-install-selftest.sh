@@ -11,7 +11,7 @@ SBX="$(mktemp -d)" SBX2="$(mktemp -d)"; trap 'rm -rf "$SBX" "$SBX2"' EXIT
 # stubbin：安装器 fv 分支所需外部件真身软链（含 chmod——stub 自身要用）＋curl/unzip/pipx 替身
 mk_stubbin() {
   local s="$1" m="$2"; mkdir -p "$s/stubbin" "$m" "$s/.local/bin"
-  for t in bash chmod dirname mkdir readlink ln rm mktemp; do ln -s "$(command -v "$t")" "$s/stubbin/$t"; done
+  for t in bash chmod dirname mkdir readlink ln rm mktemp uname; do ln -s "$(command -v "$t")" "$s/stubbin/$t"; done
   printf '#!/usr/bin/env bash\necho curl >> %q/curl\n' "$m" > "$s/stubbin/curl"
   printf '#!/usr/bin/env bash\necho unzip >> %q/unzip\nmkdir -p %q/release/bin\nprintf "#!/usr/bin/env bash\\n" > %q/release/bin/esbmc\nchmod +x %q/release/bin/esbmc\n' "$m" "$s/.local/opt/esbmc-v8.9" "$s/.local/opt/esbmc-v8.9" "$s/.local/opt/esbmc-v8.9" > "$s/stubbin/unzip"
   printf '#!/usr/bin/env bash\necho pipx >> %q/pipx\nprintf "#!/usr/bin/env bash\\n" > %q/.local/bin/crosshair\nchmod +x %q/.local/bin/crosshair\n' "$m" "$s" "$s" > "$s/stubbin/pipx"
@@ -35,7 +35,8 @@ if [ "$rc" -eq 0 ] && [ "$(wc -l < "$SBX/marks/curl")" -eq 1 ] && [ "$(wc -l < "
 mk_stubbin "$SBX2" "$SBX2/marks"; mkdir -p "$SBX2/fakebin"
 printf '#!/usr/bin/env bash\n' > "$SBX2/fakebin/esbmc"; printf '#!/usr/bin/env bash\n' > "$SBX2/fakebin/crosshair"; chmod +x "$SBX2/fakebin/"*
 out="$(PATH="$SBX2/fakebin:$SBX2/stubbin:$SBX2/.local/bin" HOME="$SBX2" bash "$REPO/install.sh" formal-verify 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && [ ! -e "$SBX2/marks/curl" ] && [ ! -e "$SBX2/marks/pipx" ] && ! printf '%s\n' "$out" | grep -q '缺失运行时工具'; then pass; else fail "依赖已在位零安装尝试 (rc=$rc)"; fi
+if [ "$rc" -eq 0 ] && [ ! -e "$SBX2/marks/curl" ] && [ ! -e "$SBX2/marks/unzip" ] && [ ! -e "$SBX2/marks/pipx" ] \
+  && ! printf '%s\n' "$out" | grep -q '缺失运行时工具'; then pass; else fail "依赖已在位零安装尝试 (rc=$rc)"; fi
 
 # ---- 4. 幂等重跑（PATH 摘 .local/bin→走已解压只补软链臂）：零重复下载 ----
 out="$(PATH="$SBX/stubbin" HOME="$SBX" bash "$REPO/install.sh" formal-verify 2>&1)"; rc=$?

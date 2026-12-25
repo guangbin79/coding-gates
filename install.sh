@@ -160,32 +160,32 @@ deps_hint() {
   return 0
 }
 
-# fv_install_esbmc：esbmc 代装（无 apt 映射不可复用 try_install）——pinned v8.9 release zip：
-# curl 下载→unzip 进 ~/.local/opt/esbmc-v8.9→ln -sf release/bin/esbmc 进 ~/.local/bin；
-# 已解压跳过下载只补软链（幂等重跑）；任一步失败 stderr 一行提示不拦截（恒 return 0；mktemp 目录用后清理）。
+# fv_install_esbmc：esbmc 代装（无 apt 映射不可复用 try_install）——pinned v8.9 release zip：curl 下载→unzip
+# 进 ~/.local/opt/esbmc-v8.9→软链 ~/.local/bin；已解压跳过下载只补软链；失败 stderr 一行提示不拦截（恒 return 0）。
 fv_install_esbmc() {
   local opt="$HOME/.local/opt/esbmc-v8.9" tmp=""
-  mkdir -p "$opt" "$BIN" 2>/dev/null || true
+  [ "$(uname -s)" = "Linux" ] || { echo "提示：esbmc 代装仅 Linux（当前 $(uname -s)）——跳过，对应臂运行时 SKIP 不拦截" >&2 || true; return 0; } # Linux ELF：他平台装了也是死二进制反噬 fail-open
+  if [ -e "$BIN/esbmc" ] && [ "$(readlink -f "$BIN/esbmc" 2>/dev/null)" != "$opt/release/bin/esbmc" ]; then echo "提示：$BIN/esbmc 异源已存在——跳过软链不覆盖（link() 同源纪律，fail-open 不拦截）" >&2 || true; return 0; fi
+  mkdir -p "$opt" "$BIN" 2>/dev/null || true # 兜底建目录：失败由后续链落失败提示
   if [ -x "$opt/release/bin/esbmc" ]; then
     ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null || true # 幂等重跑：已解压只补软链
     return 0
   fi
   if command -v curl >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && tmp="$(mktemp -d 2>/dev/null)" \
-    && curl -fsSL https://github.com/esbmc/esbmc/releases/download/v8.9/esbmc-linux.zip -o "$tmp/esbmc-linux.zip" \
-    && unzip -q "$tmp/esbmc-linux.zip" -d "$opt" \
-    && ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null; then
+    && curl -fsSL --connect-timeout 15 --speed-time 30 --speed-limit 10240 https://github.com/esbmc/esbmc/releases/download/v8.9/esbmc-linux.zip -o "$tmp/esbmc-linux.zip" \
+    && unzip -qo "$tmp/esbmc-linux.zip" -d "$opt" \
+    && [ -x "$opt/release/bin/esbmc" ] && ln -sf "$opt/release/bin/esbmc" "$BIN/esbmc" 2>/dev/null; then
     :
   else
     echo "提示：esbmc 代装失败（缺 curl/unzip 或下载/解压）——对应臂运行时 SKIP 不拦截；手工见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）" >&2 || true
   fi
-  [ -z "$tmp" ] || rm -rf "$tmp" 2>/dev/null || true
+  [ -z "$tmp" ] || rm -rf "$tmp" 2>/dev/null || true # mktemp 临时目录用后清理：失败不拦截
   return 0
 }
 
 # fv_hint：探测 formal-verify 运行时依赖（esbmc C/C++ 臂、crosshair Python 臂），缺失先代装
-# （GATES_AUTO_INSTALL=0 豁免跳过一切安装尝试——deps_hint 同款；esbmc 走 fv_install_esbmc 自定义安装，
-# crosshair 走 pipx 且 pipx 本身缺失不代装只提示），复检仍缺 stderr 一行提示；
-# 恒返回 0——不拦截（仅 formal-verify 分支调用；缺工具对应臂运行时 SKIP fail-open）。
+# （GATES_AUTO_INSTALL=0 豁免——deps_hint 同款；esbmc 走 fv_install_esbmc，crosshair 走 pipx、pipx 缺失不代装只提示），
+# 复检仍缺 stderr 一行提示；恒返回 0——不拦截（仅 formal-verify 分支调用；缺工具对应臂运行时 SKIP fail-open）。
 fv_hint() {
   local missing="" remain="" t px=""
   command -v esbmc >/dev/null 2>&1 || missing="esbmc"
@@ -196,12 +196,12 @@ fv_hint() {
     for t in $missing; do
       case "$t" in
         esbmc) fv_install_esbmc ;;
-        crosshair) if command -v pipx >/dev/null 2>&1; then pipx install crosshair-tool >/dev/null 2>&1 || true; fi ;;
+        crosshair) if command -v pipx >/dev/null 2>&1; then pipx install crosshair-tool >/dev/null 2>&1 || true; fi ;; # 输出全吞：成败由复检裁定（try_install 同款）
       esac
     done
   fi
   # shellcheck disable=SC2086
-  for t in $missing; do command -v "$t" >/dev/null 2>&1 || remain="${remain:+$remain、}$t"; done
+  for t in $missing; do command -v "$t" >/dev/null 2>&1 || [ -x "$BIN/$t" ] || remain="${remain:+$remain、}$t"; done # -x $BIN：代装落点不在 PATH 不误报缺失
   [ -n "$remain" ] || return 0
   # 提示尽力而为：stderr 不可写（如 2>&-）时吞掉写失败，不改安装器退出码（deps_hint 同款守卫）
   case "$remain" in *crosshair*) command -v pipx >/dev/null 2>&1 || px="（本机缺 pipx，不代装 pipx）" ;; esac
