@@ -1,0 +1,44 @@
+---
+name: formal-verify
+description: Use ONLY when the change is high-risk C/C++/Python code (memory safety, bounds, integer overflow, concurrency, algorithm cores), the review-loop matrix flags the change for formal verification, or the user says verify/形式化验证/prove — 按需形式化验证入口（C/C++→ESBMC，Python→CrossHair，bash/TS→显式 SKIP）；不用于语法 lint 层（那是 syntax-check 的面），不用于普通低风险改动。
+---
+
+按需形式化验证入口。路由按扩展名：`.c`/`.cpp`/`.cc`/`.cxx` → ESBMC；`.py` → CrossHair；bash/TS 及其他扩展名 → 显式 SKIP。
+
+## 何时用（Use ONLY when）
+
+- 高风险 C/C++/Python 改动：内存安全、数组边界、整数溢出、并发、算法核心逻辑
+- review-loop 评审矩阵命中形式化验证项
+- 用户说 verify／形式化验证／prove
+- 不用于：语法 lint 层（syntax-check 已覆盖）、普通低风险改动、当通用测试替代品
+
+## 怎么跑
+
+```bash
+formal-verify.sh <file> [file...]          # 经 ~/.local/bin（部署名）或 skill 目录内脚本
+FV_TIMEOUT=300 formal-verify.sh core.c     # FV_TIMEOUT 封顶单文件秒数，缺省 120
+```
+
+退出码：`0`=全 PASS/SKIP；`1`=存在 FAIL；`64`=无参数。
+
+## 结果判读
+
+| 结果 | 含义 | 下一步 |
+|---|---|---|
+| PASS | 验证界内数学证明，非抽样 | 可作高风险改动的强证据；验证绿不豁免测试 |
+| FAIL＋反例 | 工具给出具体反例输入 | 拿反例修代码，重跑至绿 |
+| FAIL＋超时/无裁定 | 求解器超时或工具内部错误；超时≠不安全 | 调大 FV_TIMEOUT 或缩小验证范围后重跑 |
+| SKIP | 缺工具 fail-open，或 bash/TS 无路由臂 | 按 stderr 提示装工具，或把安全关键逻辑迁 Python/C |
+
+附注：验证绿不豁免测试——形式化只覆盖写进 spec 的性质；spec 写错，工具不会知道。
+
+## 使用语义注记
+
+- **C/C++ 入口语义**：`main` 用具体参数调用＝只验具体执行路径；把待验函数的入参用未初始化局部变量传入＝验所有输入。单函数验证走后者（构造一层驱动 main，把目标函数入参声明为未初始化变量再调用）。
+- **Python 契约语义**：CrossHair 只检带 `pre:`／`post:` 契约 docstring 的函数，无契约＝不可检（脚本对 "no checkable functions" 显式 SKIP，防假 PASS——补契约后重跑才算数）。
+
+## 安装
+
+- ESBMC：GitHub release v8.9 下载 esbmc-linux.zip，解压后 `ln -sf <release>/bin/esbmc ~/.local/bin/esbmc`（无 sudo）
+- CrossHair：`pipx install crosshair-tool`
+- worker 机缺工具 fail-open：对应臂 SKIP＋stderr 一行提示，不代装、不拦截

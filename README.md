@@ -4,7 +4,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Three development quality gates for [opencode](https://opencode.ai) v2 as a standalone product repo — **req-gate** (the entry gate), **goal-gate** (the goal qualification gate) and **review-loop** (the exit loop) — plus two post-write gates, **recall-check** (code-recall self-check) and **syntax-check** (post-write syntax adjudication). Extracted from [guangbin79/dotfiles](https://github.com/guangbin79/dotfiles) as symlink-deployed plugins with builtin-only imports (`node:*` only), shipped with companion commands, hooks, CLI and tests.
+Three development quality gates for [opencode](https://opencode.ai) v2 as a standalone product repo — **req-gate** (the entry gate), **goal-gate** (the goal qualification gate) and **review-loop** (the exit loop) — plus two post-write gates, **recall-check** (code-recall self-check) and **syntax-check** (post-write syntax adjudication), and an on-demand formal verification entry, **formal-verify** (C/C++ → ESBMC, Python → CrossHair, bash/TS explicitly SKIPped). Extracted from [guangbin79/dotfiles](https://github.com/guangbin79/dotfiles) as symlink-deployed plugins with builtin-only imports (`node:*` only), shipped with companion commands, hooks, CLI and tests.
 
 > **Super Agent pillars**: this repo is the **discipline** pillar (req-gate entry gate + goal-gate goal qualification + review-loop exit loop + recall-check/syntax-check post-write gates). The other two: [agents-agora](https://github.com/guangbin79/agents-agora) (**orchestration**, the dispatch Router) · [silicon-memory](https://github.com/guangbin79/silicon-memory) (**memory**, memory/state separation). Memory feeds decisions, discipline produces acceptance, orchestration strings the loop — together they form the super agent implementation.
 
@@ -23,6 +23,7 @@ cd coding-gates
 ./install.sh recall-check  # deploys 1 symlink
 ./install.sh syntax-check  # deploys 1 symlink
 ./install.sh ocr-lint-rules  # deploys 1 symlink (global ocr review rules)
+./install.sh formal-verify  # deploys 2 symlinks (skill + formal-verify CLI)
 ```
 
 No args or a bad arg prints usage and exits non-zero. A target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」 and exit 1 — your existing tooling is never clobbered; in-repo or missing targets are (re-)linked idempotently; restart opencode (or reload plugins) after installing.
@@ -47,6 +48,8 @@ No args or a bad arg prints usage and exits non-zero. A target that already exis
 | TypeScript | `.ts`/`.mts`/`.cts` | `bun build --no-bundle` | layer silently skipped (no tsc arm) |
 | C | `.c` | `cc`→`gcc`→`clang` with `-fsyntax-only` | layer silently skipped |
 | C++ | `.cpp`/`.cc`/`.cxx` | `c++`→`g++`→`clang++` with `-fsyntax-only` | layer silently skipped |
+
+**formal-verify — on-demand formal verification.** A CLI (and skill) routing by extension: `.c`/`.cpp`/`.cc`/`.cxx` run ESBMC, `.py` runs CrossHair contract checking; bash/TS and other extensions are explicitly SKIPped (no production-grade formal tools). A missing tool is fail-open — the arm SKIPs with a one-line install hint, nothing is auto-installed. C entry semantics: calling `main` with concrete arguments verifies only that concrete path — pass the function's parameters in as uninitialized locals to verify all inputs; Python functions need `pre:`/`post:` contract docstrings or they are not checkable.
 
 **ocr-lint-rules — global ocr review rules.** Deploys `ocr-lint-rules/rule.json` as a symlink to `~/.opencodereview/rule.json` — the global review-rules layer of the [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) `ocr` CLI — so editing the repo file takes effect immediately, no reinstall.
 

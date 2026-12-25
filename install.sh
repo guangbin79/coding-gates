@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# install.sh — coding-gates 开发闸安装器（16 目标）：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy
-# 十五目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin；ocr-lint-rules 另部署评审规则进 ~/.opencodereview。
+# install.sh — coding-gates 开发闸安装器（17 目标）：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify
+# 各目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin；ocr-lint-rules 另部署评审规则进 ~/.opencodereview。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy" >&2
+  echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify" >&2
   exit 1
 }
 
@@ -159,6 +159,18 @@ deps_hint() {
   return 0
 }
 
+# fv_hint：探测 formal-verify 运行时依赖（esbmc C/C++ 臂、crosshair Python 臂），缺失 stderr 一行提示；
+# 恒返回 0——不代装、不拦截（仅 formal-verify 分支调用；缺工具对应臂运行时 SKIP fail-open）。
+fv_hint() {
+  local missing=""
+  command -v esbmc >/dev/null 2>&1 || missing="esbmc"
+  command -v crosshair >/dev/null 2>&1 || missing="${missing:+$missing、}crosshair"
+  [ -n "$missing" ] || return 0
+  # 提示尽力而为：stderr 不可写（如 2>&-）时吞掉写失败，不改安装器退出码（deps_hint 同款守卫）
+  echo "提示：formal-verify 缺失运行时工具（$missing）——对应臂运行时 SKIP 不拦截；esbmc 见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin），crosshair 用 pipx install crosshair-tool" >&2 || true
+  return 0
+}
+
 case "$1" in
   req-gate)
     link "$PLUGINS/req-gate-enforcer.ts" "$REPO/req-gate/req-gate-enforcer.ts"
@@ -219,6 +231,11 @@ case "$1" in
     ;;
   gy-worktree-strategy)
     link "$PLUGINS/gy-worktree-strategy.ts" "$REPO/gy-worktree-strategy/gy-worktree-strategy.ts" # worktree strategy 插件（T3）
+    ;;
+  formal-verify)
+    link "$SKILLS/formal-verify" "$REPO/formal-verify/opencode"
+    link "$BIN/formal-verify" "$REPO/formal-verify/opencode/formal-verify.sh"
+    fv_hint
     ;;
   *) usage ;;
 esac

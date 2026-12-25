@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# formal-verify-selftest.sh — formal-verify.sh 路由/判定/退出码自检（模式照抄 wt-new/syntax-check selftest：
+# set -u、ok/bad 计数、trap 清场、FAIL>0 退出非零）。stub esbmc/crosshair 注入 PATH 前列，
+# STUB_MODE 驱动四形态（SUCCESSFUL/FAILED/无裁定行 rc3/sleep 30），stub 记录调用参数进 FV_LOG 供断言。
+# 断言：①.c/.cpp/.cc/.cxx 走 esbmc 臂且参数含 --timeout 120、无 --unwinding-assertions ②.py 走 crosshair 臂
+#       ③.sh/.ts/.mts/.cts/.md→SKIP ④SUCCESSFUL→PASS rc0 ⑤FAILED→FAIL rc1 ⑥无裁定 rc3→工具错 FAIL rc1
+#       ⑦FV_TIMEOUT=1+slow→超时 FAIL rc1 ⑧不存在文件→SKIP rc0 ⑨stub 输出 no checkable functions rc0→SKIP rc0
+#       ⑩缺工具（PATH 剥 stub 目录）→SKIP+提示 rc0 ⑪无参数→rc64 ⑫py PASS 臂 ⑬py FAIL 臂 ⑭py 超时臂
+#       ⑮esbmc 内部到期（Timed out 无裁定行）→超时 FAIL 不落工具错臂
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+FV="$ROOT/formal-verify/opencode/formal-verify.sh"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/formal-verify-selftest.XXXXXX")"
+trap 'rm -rf "$SCRATCH"' EXIT
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
+bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+
+STUB="$SCRATCH/bin"; mkdir -p "$STUB"
+FV_LOG="$SCRATCH/calls.log"; : > "$FV_LOG"; export FV_LOG
+cat > "$STUB/esbmc" <<'EOF'
+#!/usr/bin/env bash
+echo "esbmc $*" >> "$FV_LOG"
+case "${STUB_MODE:-}" in
+  SUCCESSFUL) echo "VERIFICATION SUCCESSFUL" ;;
+  FAILED)     for i in $(seq 1 30); do echo "filler-$i"; done; echo "VERIFICATION FAILED" ;;
+  NORC3)      echo "esbmc internal trace line1"; for i in $(seq 2 30); do echo "fillerN-$i"; done; exit 3 ;;
+  TIMEDOUT)   echo "ERROR: Timed out" ;; # rc=0 但输出含 Timed out→须判超时而非工具错（esbmc 内部到期形态）
+  SPOOF)      printf 'spoof.c:1:20: error: assertion 0 == 1 && "VERIFICATION SUCCESSFUL" failed\nFAILED [main.assertion.1] assertion 0 == 1 && "VERIFICATION SUCCESSFUL"\n'; exit 1 ;; # 裁定串经回显内联注入（非独占整行）→须不得 PASS
+  SLOW)       sleep 30 ;;
+esac
+exit 0
+EOF
+cat > "$STUB/crosshair" <<'EOF'
+#!/usr/bin/env bash
+echo "crosshair $*" >> "$FV_LOG"
+case "${STUB_MODE:-}" in
+  NOCHECK) echo "WARNING: Targets found, but contain no checkable functions."; exit 0 ;;
+  FAILED)  echo "t.py:4: error: false when calling f(0) (which returns 1)"; exit 1 ;;
+  SLOW)    sleep 30 ;;
+esac
+exit 0
+EOF
+chmod +x "$STUB/esbmc" "$STUB/crosshair"
+
+C="$SCRATCH/a.c"; printf 'int main(void) { return 0; }\n' > "$C"
+CPP="$SCRATCH/b.cpp"; printf 'int main() { return 0; }\n' > "$CPP"
+CCF="$SCRATCH/b.cc";  printf 'int main() { return 0; }\n' > "$CCF"
+CXXF="$SCRATCH/b.cxx"; printf 'int main() { return 0; }\n' > "$CXXF"
+PY="$SCRATCH/t.py"; printf 'def f(x):\n    return x\n' > "$PY"
+SH="$SCRATCH/x.sh"; printf '#!/bin/sh\ntrue\n' > "$SH"
+TS="$SCRATCH/x.ts"; printf 'const x = 1\n' > "$TS"
+MTS="$SCRATCH/x.mts"; printf 'const x: number = 1\n' > "$MTS"
+CTS="$SCRATCH/x.cts"; printf 'const x: number = 1\n' > "$CTS"
+MD="$SCRATCH/x.md"; printf '# x\n' > "$MD"
+GHOST="$SCRATCH/ghost.c"   # ⑧ 恒不存在（不创建）
+
+run_fv() { PATH="$STUB:$PATH" STUB_MODE="$1" bash "$FV" "${@:2}"; }
+
+# ① .c/.cpp/.cc/.cxx 走 esbmc 臂、参数含 --timeout 120（FV_TIMEOUT 置空钉缺省）、无 --unwinding-assertions（stub 调用日志取证）
+: > "$FV_LOG"
+export FV_TIMEOUT='' # 置空导出→脚本 :- 回落缺省 120（钉缺省断言，兼抗外层环境 FV_TIMEOUT 泄漏）
+out="$(run_fv SUCCESSFUL "$C" "$CPP" "$CCF" "$CXXF")"; rc=$?
+unset FV_TIMEOUT     # 还原环境，防外溢后续断言
+if [ "$rc" -eq 0 ] \
+   && [ "$(grep -cE "esbmc .*(a\.c|b\.cpp|b\.cc|b\.cxx) --timeout 120" "$FV_LOG")" -eq 4 ] \
+   && ! grep -q "unwinding-assertions" "$FV_LOG"; then
+  ok "① C/C++ 四扩展名全走 esbmc 臂且参数含 --timeout 120、无 --unwinding-assertions"
+else
+  bad "① esbmc 臂/参数异常: rc=$rc log=[$(cat "$FV_LOG")]"
+fi
+
+# ② .py 走 crosshair 臂
+: > "$FV_LOG"
+out="$(run_fv NOCHECK "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && grep -q "crosshair check $PY" "$FV_LOG"; then
+  ok "② .py 走 crosshair 臂（log: $(cat "$FV_LOG")）"
+else
+  bad "② crosshair 臂异常: rc=$rc log=[$(cat "$FV_LOG")]"
+fi
+
+# ③ .sh/.ts/.mts/.cts/.md→SKIP（零工具调用）
+: > "$FV_LOG"
+out="$(run_fv SUCCESSFUL "$SH" "$TS" "$MTS" "$CTS" "$MD")"; rc=$?
+if [ "$rc" -eq 0 ] \
+   && [ "$(printf '%s\n' "$out" | grep -c '^SKIP:')" -eq 5 ] \
+   && [ ! -s "$FV_LOG" ]; then
+  ok "③ .sh/.ts/.mts/.cts/.md→SKIP×5 且零工具调用（rc0）"
+else
+  bad "③ SKIP 臂异常: rc=$rc skip_lines=$(printf '%s\n' "$out" | grep -c '^SKIP:') log=[$(cat "$FV_LOG")]"
+fi
+
+# ④ SUCCESSFUL→PASS rc0
+out="$(run_fv SUCCESSFUL "$C")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C"; then
+  ok "④ SUCCESSFUL→PASS rc0"
+else
+  bad "④ PASS 臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑤ FAILED→FAIL rc1（附输出尾 25 行：30 行 filler 钉切片方向——须含尾行裁定与 filler-30、不含 filler-1）
+out="$(run_fv FAILED "$C")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^FAIL: $C" \
+   && printf '%s\n' "$out" | grep -q "VERIFICATION FAILED" && printf '%s\n' "$out" | grep -q "filler-30" \
+   && ! printf '%s\n' "$out" | grep -q "filler-1\$"; then
+  ok "⑤ FAILED→FAIL rc1 附尾 25 行（filler 钉尾切片：filler-30 在、filler-1 剪掉）"
+else
+  bad "⑤ FAILED 臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑥ 无裁定行 rc3→工具错 FAIL rc1（附输出头 10 行：首行在、fillerN-30 剪掉）
+out="$(run_fv NORC3 "$C")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "工具错误（rc=3" && printf '%s\n' "$out" | grep -q "internal trace line1" \
+   && ! printf '%s\n' "$out" | grep -q "fillerN-30" && ! printf '%s\n' "$out" | grep -q "超时"; then
+  ok "⑥ 无裁定 rc3→工具错 FAIL rc1（filler 钉头切片：首行在、fillerN-30 剪掉，未按超时冒认）"
+else
+  bad "⑥ 工具错臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑦ FV_TIMEOUT=1 + slow→超时 FAIL rc1（coreutils timeout 124 短路）
+out="$(FV_TIMEOUT=1 run_fv SLOW "$C")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "超时"; then
+  ok "⑦ FV_TIMEOUT=1+slow→超时 FAIL rc1（超时≠不安全已注明）"
+else
+  bad "⑦ 超时臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑫ py PASS 臂（stub 兜底 exit 0 静默＝rc0 无 no-checkable 消息）
+out="$(run_fv SUCCESSFUL "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $PY"; then
+  ok "⑫ crosshair rc0 静默→PASS rc0"
+else
+  bad "⑫ py PASS 臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑬ py FAIL 臂（非零 rc→FAIL 附尾 25 行，反例行在输出内）
+out="$(run_fv FAILED "$PY")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^FAIL: $PY" && printf '%s\n' "$out" | grep -q "false when calling"; then
+  ok "⑬ crosshair 非零 rc→FAIL rc1 且反例行附输出"
+else
+  bad "⑬ py FAIL 臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑭ py 超时臂（rc124→FAIL 超时）
+out="$(FV_TIMEOUT=1 run_fv SLOW "$PY")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "超时"; then
+  ok "⑭ FV_TIMEOUT=1+py slow→超时 FAIL rc1"
+else
+  bad "⑭ py 超时臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑮ esbmc 内部到期（rc=0 但输出含 Timed out、无裁定行→须判超时而非工具错）
+out="$(run_fv TIMEDOUT "$C")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "超时" && ! printf '%s\n' "$out" | grep -q "工具错误"; then
+  ok "⑮ esbmc 内部到期形态→超时 FAIL rc1（不落工具错臂）"
+else
+  bad "⑮ 内部到期臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑯ 裁定串回显注入（内联非独占整行）不得 PASS——独占整行锚定＋FAIL 前置 fail-closed
+out="$(run_fv SPOOF "$C")"; rc=$?
+if [ "$rc" -eq 1 ] && ! printf '%s\n' "$out" | grep -q "^PASS:" && printf '%s\n' "$out" | grep -q "^FAIL: $C"; then
+  ok "⑯ 裁定串内联注入→FAIL rc1 不假 PASS（整行锚定生效）"
+else
+  bad "⑯ 注入臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑧ 不存在文件→SKIP rc0（写后即删竞态 fail-open）
+out="$(run_fv SUCCESSFUL "$GHOST")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^SKIP: $GHOST"; then
+  ok "⑧ 不存在文件→SKIP rc0（fail-open）"
+else
+  bad "⑧ 不存在文件臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑨ stub 输出 no checkable functions rc0→SKIP rc0（防假 PASS 提示在场）
+out="$(run_fv NOCHECK "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^SKIP: $PY" && printf '%s\n' "$out" | grep -q "pre:/post: 契约"; then
+  ok "⑨ no checkable functions→SKIP rc0＋补契约提示"
+else
+  bad "⑨ no-checkable 臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑩ 缺工具（PATH 剥 stub 目录，realbin 只给脚本自需 coreutils）→SKIP+提示 rc0（C/Py 两臂各验一次）
+REALBIN="$SCRATCH/realbin"; mkdir -p "$REALBIN"
+for t in bash grep tail head timeout sleep; do ln -s "$(command -v "$t")" "$REALBIN/$t"; done
+out="$(PATH="$REALBIN" bash "$FV" "$C")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^SKIP: $C" && printf '%s\n' "$out" | grep -q "esbmc 未安装"; then
+  ok "⑩a 缺 esbmc→SKIP rc0＋安装提示"
+else
+  bad "⑩a 缺工具臂异常: rc=$rc out=[$out]"
+fi
+out="$(PATH="$REALBIN" bash "$FV" "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^SKIP: $PY" && printf '%s\n' "$out" | grep -q "crosshair 未安装"; then
+  ok "⑩b 缺 crosshair→SKIP rc0＋安装提示"
+else
+  bad "⑩b 缺工具臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑪ 无参数→rc64
+PATH="$STUB:$PATH" bash "$FV" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 64 ]; then
+  ok "⑪ 无参数→rc64"
+else
+  bad "⑪ 无参数退出码异常: rc=$rc（期望 64）"
+fi
+
+echo "----------------------------------------"
+echo "pass=$PASS fail=$FAIL"
+[ "$FAIL" -eq 0 ]

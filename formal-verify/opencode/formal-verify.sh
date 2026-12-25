@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# formal-verify.sh — 按需形式化验证入口（按扩展名路由）
+# 路由：.c/.cpp/.cc/.cxx → ESBMC（timeout FV_TIMEOUT esbmc <f> --timeout FV_TIMEOUT；
+#       展开断言默认生成——ESBMC 无 --unwinding-assertions 旗标，勿加）
+#       .py → CrossHair（timeout FV_TIMEOUT crosshair check <f>）
+#       .sh/.ts/.mts/.cts 及其他扩展名 → SKIP（bash/TS 无生产级形式化工具）；
+#       目标文件不存在 → SKIP（写后即删竞态，fail-open）
+# 判定（C 臂，按列举顺序短路；裁定行整行锚定——防被验文件经 esbmc 回显注入裁定串：
+#   trace/诊断回显行恒带 file:line 等前缀非独占整行，独占整行裁定只有 esbmc 自己打；FAIL 判定前置，
+#   两裁定并存按 FAIL fail-closed）："VERIFICATION FAILED" 独行→FAIL 附输出尾 25 行；
+#   "VERIFICATION SUCCESSFUL" 独行→PASS；
+#   coreutils timeout rc=124 或 esbmc --timeout 内部到期（无裁定行且输出含 "Timed out"，8.9.0 实证形态
+#   "ERROR: Timed out"）→FAIL 超时（注明超时≠不安全）；其余 rc→FAIL 工具错附输出头 10 行（不冒充验证结论）。
+# 判定（Py 臂，按序短路）：rc=124→FAIL 超时；rc=0 且输出含 "no checkable functions"→SKIP（提示补
+#   pre:/post: 契约 docstring——防假 PASS）；rc=0→PASS；其余 rc→FAIL 附尾 25 行（反例输入在 error 行内）。
+# 退出码：0=全 PASS/SKIP；1=存在 FAIL；64=无参数。
+# 用法：formal-verify.sh <file> [file...]；FV_TIMEOUT 封顶单文件秒数，缺省 120。
+set -u
+
+FV_TIMEOUT="${FV_TIMEOUT:-120}"
+case "$FV_TIMEOUT" in *[!0-9]*) ;; 0) FV_TIMEOUT=120 ;; esac # coreutils timeout 0=不设超时：0 落回缺省防静默禁封顶；非数字保持透传（timeout rc125→工具错 FAIL fail-closed）
+FAILED_ANY=0
+
+note() { printf '%s\n' "$*"; }
+
+verify_one() {
+  local f="$1" out rc ext
+  case "$f" in -*) f="./$f" ;; esac # 相对名以-开头补 ./：防被工具当旗标解析
+  case "$f" in
+    *.*) ext="${f##*.}" ;;
+    *)   ext="" ;; # 无点＝无扩展名：防裸名恰为 py/c 等的整串当扩展名误入工具臂
+  esac
+  case "$ext" in
+    c|cpp|cc|cxx)
+      if ! command -v esbmc >/dev/null 2>&1; then
+        note "SKIP: $f — esbmc 未安装（ESBMC GitHub release v8.9 esbmc-linux.zip 解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）"
+        return
+      fi
+      out="$(timeout "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
+      rc=$?
+      if printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION FAILED[[:space:]]*$'; then
+        FAILED_ANY=1
+        note "FAIL: $f — ESBMC 验证失败（反例见下，修代码后重跑）："
+        printf '%s\n' "$out" | tail -25
+      elif printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION SUCCESSFUL[[:space:]]*$'; then
+        note "PASS: $f — ESBMC 形式化验证通过（验证界内数学证明，非抽样）"
+      elif [ "$rc" -eq 124 ] || printf '%s\n' "$out" | grep -qi "timed out"; then
+        FAILED_ANY=1
+        note "FAIL: $f — 超时（FV_TIMEOUT=${FV_TIMEOUT}s；超时≠不安全：可调大 FV_TIMEOUT 或缩小验证范围后重跑）"
+      else
+        FAILED_ANY=1
+        note "FAIL: $f — ESBMC 工具错误（rc=$rc，非验证结论，不冒充形式化裁定）："
+        printf '%s\n' "$out" | head -10
+      fi
+      ;;
+    py)
+      if ! command -v crosshair >/dev/null 2>&1; then
+        note "SKIP: $f — crosshair 未安装（pipx install crosshair-tool）"
+        return
+      fi
+      out="$(timeout "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
+      rc=$?
+      if [ "$rc" -eq 124 ]; then
+        FAILED_ANY=1
+        note "FAIL: $f — 超时（FV_TIMEOUT=${FV_TIMEOUT}s；超时≠不安全：可调大 FV_TIMEOUT 或缩小验证范围后重跑）"
+      elif [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "no checkable functions"; then
+        note "SKIP: $f — 无可检函数：函数需 pre:/post: 契约 docstring 才可检，补契约后重跑（防假 PASS）"
+      elif [ "$rc" -eq 0 ]; then
+        note "PASS: $f — CrossHair 形式化验证通过（验证界内数学证明，非抽样）"
+      else
+        FAILED_ANY=1
+        note "FAIL: $f — CrossHair 验证失败（反例输入在 error 行内，修代码后重跑）："
+        printf '%s\n' "$out" | tail -25
+      fi
+      ;;
+    sh|ts|mts|cts)
+      note "SKIP: $f — bash/TS 无生产级形式化验证工具；安全关键逻辑建议迁 Python/C"
+      ;;
+    *)
+      note "SKIP: $f — ${ext:+扩展名 .$ext }不在形式化验证路由内（支持 .c/.cpp/.cc/.cxx/.py）"
+      ;;
+  esac
+}
+
+if [ $# -eq 0 ]; then
+  note "usage: formal-verify.sh <file> [file...]" >&2
+  note "路由: .c/.cpp/.cc/.cxx→ESBMC、.py→CrossHair、bash/TS→SKIP；FV_TIMEOUT 缺省 120s" >&2
+  note "退出码: 0=全 PASS/SKIP、1=存在 FAIL、64=无参数" >&2
+  exit 64
+fi
+
+for f in "$@"; do
+  if [ ! -f "$f" ]; then
+    note "SKIP: $f — 目标文件不存在（写后即删竞态，fail-open）"
+    continue
+  fi
+  verify_one "$f"
+done
+
+[ "$FAILED_ANY" -eq 0 ] || exit 1
+exit 0
