@@ -30,6 +30,8 @@ agent: build
 
 按判据模块中的评审矩阵，结合本次改动范围自选合适的评审方式并执行。逐项记录 finding：位置、问题、严重度、建议修法。
 
+**formal-verify 条件行（2026-12-25）**：diff 含高风险面（C/C++ 指针/数组/整数运算/并发，或 Python 算法核心——钱/安全/边界逻辑）且不属 Trivial 豁免（≤1 文件≤20 行）时，对相关文件跑 `formal-verify`（C/C++→ESBMC／Python→CrossHair）并把结果记入证据：PASS＝记为数学证明（注明"验证界内，非抽样"）；FAIL 有反例＝blocker 级 finding，修复至绿才准进下一轮复审；超时/unknown/工具错误＝记录"验证未完成"，不阻断但必须在证据注明（超时≠不安全，诚实呈现；工具错误不可经改代码消除）；SKIP 二分：工具域缺口（缺工具/bash/TS 无工具域）＝记录豁免依据，其余（无契约/目标文件不存在）按输出指引重跑，不得记豁免。本行为轮内验证动作，重跑不计叠加/ocr 预算，仅 FAIL=blocker 计轮次。验证绿不豁免测试与终审；spec 写错工具不会知道。
+
 **知识积累前置（2026-10-21 重排）**：循环收敛（无 blocker/high 残留）且仅剩终闸未跑时，先完成知识积累再执行终闸——按 project-compound Ingest 快路径：有 material（决策/策略/Bug/失败路径等）才写 `<项目根>/docs/agents/knowledge/`（文件缺失按需 bootstrap）；No material 在证据中注明即止、零落盘（禁在无知识库的仓新建文件）。终闸 scope 必须含积累产物 diff，其对积累 diff 的 blocker/high 发现按轮内 finding 处理（计入轮次上限）；终闸豁免环的积累产物随豁免无独立评审。
 
 ## 第 4 步：修复与绿门禁
