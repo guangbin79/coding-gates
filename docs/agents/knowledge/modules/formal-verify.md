@@ -7,7 +7,7 @@
 - 双臂分工：esbmc Py 前端免契约 assert/属性驱动（与 C 臂同形态，不加 --unwind 上限）；CrossHair 只检带 `pre:`/`post:` 契约 docstring 的函数，无契约＝「no checkable functions」SKIP——补契约后重跑才算数。
 
 ## 串行闸设计（对齐 ocr-queue-gate 语义，形态是 bash 内直 flock）
-- 求解器真调用经排他锁排队：锁文件 `${XDG_CACHE_HOME:-$HOME/.cache}/formal-verify.lock`（uid 级单文件），粒度＝单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死。
+- 求解器真调用经排他锁排队：锁文件 `${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}/formal-verify.lock`（uid 级单文件，HOME 须 `${HOME:+…}` 守卫——set -u 下 HOME unset 裸写即 unbound variable），粒度＝单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死。
 - fail-open 三路（任一败即直跑不排队，退出码与输出不变）：缺 flock、锁父目录建不了、锁文件不可建不可写。锁路径双缺兜底（XDG/HOME 都空）→"/formal-verify.lock"→dirname 空 mkdir 必败→全 uid 一致 fail-open，不会误锁根文件。
 - 排队无限等但有界：持有者单文件被 FV_TIMEOUT 封顶；`timeout -k 10` 防 sleep 求解器无视 TERM 无限持锁——KILL 路 rc=137（C 臂落工具错、Py 臂并入超时＝未完成），TERM 路 rc=124 不变；`flock -o` 防子进程继承锁 fd（孤儿求解器不再延锁）。
 - 锁不改判定语义：rc 0/1/64、四类判定行文案全部不变。
@@ -35,4 +35,4 @@
 ## 验收口径
 - 串行闸 verify：shellcheck 绿＋SKIP 不等锁（elapsed≤2s）＋持锁 sleep 3 时后续 .c 调用排队等满（elapsed≥3 且 PASS）＋rc64；见 ag-6b2f6a64 verify 命令。
 - 双臂 verify：注入 bug .py→rc=1 含 ZeroDivisionError；干净 .py→「有界」＋esbmc 版本标识；契约 .py→「预算内」；open() 转换失败→rc=0 含 SKIP；.c→PASS；无参数→rc64；见 ag-6b2f7b05 verify 命令。
-- 自检：`tests/formal-verify-selftest.sh`（锁后缀回归/py 137 归超时/自检补例等七轮评审环加固）。
+- 自检：`tests/formal-verify-selftest.sh`（锁后缀回归/py 137 归超时/自检补例等六轮评审环加固，另含 verify 门 A4）。
