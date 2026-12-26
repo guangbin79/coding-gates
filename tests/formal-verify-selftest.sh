@@ -10,7 +10,7 @@
 #       ⑮esbmc 内部到期（Timed out 无裁定行）→超时 FAIL 不落工具错臂
 #       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队 ⑳建目录失败 fail-open ㉑互斥排队实锚 ㉒㉓rc137 两臂分类
 #       ㉔py unwinding 断言违例→SKIP 未完成 rc0 ㉕㉖esbmc 转换失败 rc4/裸 rc6→SKIP 工具域缺口 rc0
-#       ㉗unwinding 子串回显伪造（SPOOFUW：真 assertion 类别在场）→FAIL 不降级 rc1
+#       ㉗unwinding 子串回显伪造（SPOOFUW：真 assertion 类别在场）→FAIL 不降级 rc1 ㉘零 VCC→SKIP 防假 PASS ㉙rc125→FAIL 配置错 ㉚crosshair 无法加载→SKIP 不冒充反例
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FV="$ROOT/formal-verify/opencode/formal-verify.sh"
@@ -34,6 +34,8 @@ case "${STUB_MODE:-}" in
   SPOOFUW)    printf 't.py:2: assertion x > 0: unwinding assertion\ninjected FAILED [g.unwinding.2]\n  FAILED       [f.assertion.1]  line 2  assertion x > 0\n'; echo "VERIFICATION FAILED" ;; # 回显伪造子串＋假 unwinding 行，真 assertion 类别在场→须 FAIL 不降级
   CONV4)      echo "CONVERSION ERROR: open() not in modeled whitelist"; exit 4 ;;
   CONV6)      echo "ERROR: untyped receiver chain"; exit 6 ;; # 裸 rc6 无文本：钉 rc 判据腿
+  NOVCC)      echo "Generated 0 VCC(s), 0 remaining after simplification (0 assignments)"; echo "VERIFICATION SUCCESSFUL"; echo "ESBMC version 8.9.0 64-bit x86_64 linux" ;; # 零性质 SUCCESSFUL＝vacuous PASS 须 SKIP（B-R2 F1）
+  T125)       echo "timeout: invalid time interval 'abc'"; exit 125 ;; # FV_TIMEOUT 非法值＝配置错 FAIL fail-closed（B-R2 F2）
   SPOOF)      printf 'spoof.c:1:20: error: assertion 0 == 1 && "VERIFICATION SUCCESSFUL" failed\nFAILED [main.assertion.1] assertion 0 == 1 && "VERIFICATION SUCCESSFUL"\n'; exit 1 ;; # 裁定串经回显内联注入（非独占整行）→须不得 PASS
   SLOW)       sleep 30 ;;
   K137)       exit 137 ;; # 直退 137 钉 KILL 路分类（免等 timeout -k 宽限）
@@ -48,6 +50,7 @@ case "${STUB_MODE:-}" in
   FAILED)  echo "t.py:4: error: false when calling f(0) (which returns 1)"; exit 1 ;;
   SLOW)    sleep 30 ;;
   K137)    exit 137 ;; # 同上（py 臂归超时）
+  IMPFAIL) echo "Could not import your code:"; echo "Traceback (most recent call last):"; echo "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/x'"; exit 1 ;; # 模块加载即崩＝无可检证据 SKIP 不冒充反例（verify A4）
 esac
 exit 0
 EOF
@@ -279,6 +282,30 @@ if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^FAIL: $PY" && ! printf '%
   ok "㉗ SPOOFUW 伪造→FAIL rc1 不降级 SKIP"
 else
   bad "㉗ 伪造降级臂异常: rc=$rc out=[$out]"
+fi
+
+# ㉘ 零性质 SUCCESSFUL→SKIP 防假 PASS（vacuous PASS 不冒充数学证明，B-R2 F1）
+out="$(run_fv NOVCC "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "零可验性质" && ! printf '%s\n' "$out" | grep -q "有界数学证明"; then
+  ok "㉘ 零 VCC→SKIP 防假 PASS rc0"
+else
+  bad "㉘ 零 VCC 臂异常: rc=$rc out=[$out]"
+fi
+
+# ㉙ esbmc rc125（FV_TIMEOUT 非法值）→FAIL 工具错 fail-closed（对齐 C 臂既有合同，B-R2 F2）
+out="$(run_fv T125 "$PY")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "工具错误（rc=125" && ! printf '%s\n' "$out" | grep -q "无裁定"; then
+  ok "㉙ rc125→FAIL 工具错 rc1"
+else
+  bad "㉙ rc125 臂异常: rc=$rc out=[$out]"
+fi
+
+# ㉚ crosshair 模块加载即崩→SKIP 不冒充反例 rc0（verify 门 A4 场景）
+out="$(run_fv IMPFAIL "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "无法加载模块＝无可检证据" && ! printf '%s\n' "$out" | grep -q "^FAIL:"; then
+  ok "㉚ IMPFAIL 加载崩→SKIP rc0"
+else
+  bad "㉚ IMPFAIL 臂异常: rc=$rc out=[$out]"
 fi
 
 

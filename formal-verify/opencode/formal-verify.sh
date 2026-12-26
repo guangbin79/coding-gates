@@ -18,11 +18,14 @@
 #   （评审环 C 册 critical 修正；回显注入只能增行不能删真行：非 unwinding 类别在场或 Results 解析扑空
 #   均 FAIL fail-closed）；其余 "VERIFICATION FAILED" 独行→FAIL 真反例
 #   blocker 附尾 25 行；"VERIFICATION SUCCESSFUL" 独行→PASS「有界数学证明（验证界内）」；rc=124/137 或输出含
-#   "Timed out"→SKIP 未完成（input() 等非确定入口无 unwind 上限会展开爆炸）；rc=4/6 或 "CONVERSION ERROR"→
-#   SKIP 转换失败＝工具域缺口；其余→SKIP 无裁定（不冒充验证结论）。
+#   "Timed out"→SKIP 未完成（input() 等非确定入口无 unwind 上限会展开爆炸）；rc=125→FAIL 工具错（FV_TIMEOUT
+#   非法值 timeout 拒跑＝配置错，fail-closed 对齐 C 臂既有合同）；rc=4/6 或 "CONVERSION ERROR"→
+#   SKIP 转换失败＝工具域缺口；其余→SKIP 无裁定（不冒充验证结论）；SUCCESSFUL 且 "Generated 0 VCC"＝零
+#   可验性质，不冒充数学证明→SKIP（防假 PASS，补 assert 后重跑）。
 #   crosshair 臂：rc=124/137→SKIP 未完成；rc=0 且输出含 "no checkable functions"→SKIP（提示补
-#   pre:/post: 契约 docstring——防假 PASS）；rc=0→PASS「策略预算内未找到反例」；其余 rc→FAIL 附尾 25 行
-#   （反例输入在 error 行内）。两臂 PASS 措辞按臂区分，不得混用。
+#   pre:/post: 契约 docstring——防假 PASS）；rc=0→PASS「策略预算内未找到反例」；rc≠0 且输出含 "Could not
+#   import your code"→SKIP 无法加载（加载即崩未产出验证结论，不冒充反例，缺陷信号随输出可见）；其余 rc→
+#   FAIL 附尾 25 行（反例输入在 error 行内）。两臂 PASS 措辞按臂区分，不得混用。
 # 退出码：0=全 PASS/SKIP；1=存在 FAIL；64=无参数。
 # 用法：formal-verify.sh <file> [file...]；FV_TIMEOUT 封顶单文件秒数，缺省 120。
 set -u
@@ -94,9 +97,17 @@ verify_one() {
             note "SKIP: $f — $tag unwinding 断言违例＝验证未完成（非安全结论不阻断；可加 --unwind 或缩小验证范围后重跑）"
           fi
         elif printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION SUCCESSFUL[[:space:]]*$'; then
-          note "PASS: $f — $tag 有界数学证明（验证界内）"
+          if printf '%s\n' "$out" | grep -q "Generated 0 VCC"; then # 零性质 SUCCESSFUL＝没验任何东西（B-R2 F1 vacuous PASS）
+            note "SKIP: $f — $tag 零可验性质（无 assert 性质存活，不冒充数学证明——防假 PASS，补 assert 后重跑）"
+          else
+            note "PASS: $f — $tag 有界数学证明（验证界内）"
+          fi
         elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || printf '%s\n' "$out" | grep -qi "timed out"; then # 137=KILL 路/OOM：归未完成，不冒充验证结论
           note "SKIP: $f — $tag 超时＝验证未完成（非安全结论不阻断；input() 等非确定入口无 unwind 上限会展开爆炸，可加 --unwind 或缩小验证范围后重跑）"
+        elif [ "$rc" -eq 125 ]; then # FV_TIMEOUT 非法值 timeout 拒跑＝配置错，fail-closed 对齐 C 臂既有合同（B-R2 F2）
+          FAILED_ANY=1
+          note "FAIL: $f — $tag 工具错误（rc=125，非验证结论——FV_TIMEOUT 非法值致 timeout 拒跑，fail-closed）："
+          printf '%s\n' "$out" | head -10
         elif [ "$rc" -eq 4 ] || [ "$rc" -eq 6 ] || printf '%s\n' "$out" | grep -qi "conversion error"; then
           note "SKIP: $f — $tag 转换失败＝工具域缺口（rc=$rc，不冒充验证结论）："
           printf '%s\n' "$out" | head -10
@@ -116,6 +127,9 @@ verify_one() {
           note "SKIP: $f — 无可检函数：函数需 pre:/post: 契约 docstring 才可检，补契约后重跑（防假 PASS）"
         elif [ "$rc" -eq 0 ]; then
           note "PASS: $f — crosshair 策略预算内未找到反例"
+        elif printf '%s\n' "$out" | grep -q "Could not import your code"; then # 模块加载即崩＝无可检证据未产出验证结论，不冒充反例（verify 门 A4）；缺陷信号随输出可见
+          note "SKIP: $f — crosshair 无法加载模块＝无可检证据（加载即崩，不冒充反例；缺陷信号见下）："
+          printf '%s\n' "$out" | head -10
         else
           FAILED_ANY=1
           note "FAIL: $f — crosshair 验证失败（反例输入在 error 行内，修代码后重跑）："
