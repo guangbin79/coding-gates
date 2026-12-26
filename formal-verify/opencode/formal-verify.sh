@@ -23,6 +23,17 @@ FAILED_ANY=0
 
 note() { printf '%s\n' "$*"; }
 
+# 机器级串行：求解器真调用经全局单文件排他锁排队（对齐 ocr-queue-gate：缺 flock/建目录失败 fail-open 直跑）；
+# 粒度=单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死；持有者被 FV_TIMEOUT 封顶，等待有界
+LOCK_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/formal-verify.lock"
+run_locked() {
+  if command -v flock >/dev/null 2>&1 && mkdir -p -- "${LOCK_FILE%/*}" 2>/dev/null; then
+    flock -x "$LOCK_FILE" "$@"
+  else
+    "$@"
+  fi
+}
+
 verify_one() {
   local f="$1" out rc ext
   case "$f" in -*) f="./$f" ;; esac # 相对名以-开头补 ./：防被工具当旗标解析
@@ -36,7 +47,7 @@ verify_one() {
         note "SKIP: $f — esbmc 未安装（ESBMC GitHub release v8.9 esbmc-linux.zip 解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）"
         return
       fi
-      out="$(timeout "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
+      out="$(run_locked timeout "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
       rc=$?
       if printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION FAILED[[:space:]]*$'; then
         FAILED_ANY=1
@@ -58,7 +69,7 @@ verify_one() {
         note "SKIP: $f — crosshair 未安装（pipx install crosshair-tool）"
         return
       fi
-      out="$(timeout "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
+      out="$(run_locked timeout "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
       rc=$?
       if [ "$rc" -eq 124 ]; then
         FAILED_ANY=1

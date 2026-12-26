@@ -21,6 +21,8 @@ FV_TIMEOUT=300 formal-verify core.c     # FV_TIMEOUT 封顶单文件秒数，缺
 
 退出码：`0`=全 PASS/SKIP；`1`=存在 FAIL；`64`=无参数。
 
+并发语义：求解器真调用经机器级排他锁（`~/.cache/formal-verify.lock`）按文件排队串行——并发验证时调用会阻塞排队，这是正常态不是卡死（前序单文件被 FV_TIMEOUT 封顶，等待有界）；SKIP 路径与缺 flock 时 fail-open 直跑不排队。
+
 ## 结果判读
 
 | 结果 | 含义 | 下一步 |
