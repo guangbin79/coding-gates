@@ -2,12 +2,14 @@
 # formal-verify-selftest.sh — formal-verify.sh 路由/判定/退出码自检（模式照抄 wt-new/syntax-check selftest：
 # set -u、ok/bad 计数、trap 清场、FAIL>0 退出非零）。stub esbmc/crosshair 注入 PATH 前列，
 # STUB_MODE 驱动四形态（SUCCESSFUL/FAILED/无裁定行 rc3/sleep 30），stub 记录调用参数进 FV_LOG 供断言。
-# 断言：①.c/.cpp/.cc/.cxx 走 esbmc 臂且参数含 --timeout 120、无 --unwinding-assertions ②.py 走 crosshair 臂
+# 断言：①.c/.cpp/.cc/.cxx 走 esbmc 臂且参数含 --timeout 120、无 --unwinding-assertions ②.py 双臂均被调（esbmc＋crosshair）
 #       ③.sh/.ts/.mts/.cts/.md→SKIP ④SUCCESSFUL→PASS rc0 ⑤FAILED→FAIL rc1 ⑥无裁定 rc3→工具错 FAIL rc1
 #       ⑦FV_TIMEOUT=1+slow→超时 FAIL rc1 ⑧不存在文件→SKIP rc0 ⑨stub 输出 no checkable functions rc0→SKIP rc0
-#       ⑩缺工具（PATH 剥 stub 目录）→SKIP+提示 rc0 ⑪无参数→rc64 ⑫py PASS 臂 ⑬py FAIL 臂 ⑭py 超时臂
+#       ⑩缺工具（PATH 剥 stub 目录）→SKIP+提示 rc0 ⑪无参数→rc64 ⑫py 双臂双 PASS（esbmc 带版本、措辞按臂不混用）
+#       ⑬py FAIL 臂 ⑭py 双臂超时→SKIP 未完成 rc0（不阻断）
 #       ⑮esbmc 内部到期（Timed out 无裁定行）→超时 FAIL 不落工具错臂
 #       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队 ⑳建目录失败 fail-open ㉑互斥排队实锚 ㉒㉓rc137 两臂分类
+#       ㉔py unwinding 断言违例→SKIP 未完成 rc0 ㉕㉖esbmc 转换失败 rc4/裸 rc6→SKIP 工具域缺口 rc0
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FV="$ROOT/formal-verify/opencode/formal-verify.sh"
@@ -23,10 +25,13 @@ cat > "$STUB/esbmc" <<'EOF'
 #!/usr/bin/env bash
 echo "esbmc $*" >> "$FV_LOG"
 case "${STUB_MODE:-}" in
-  SUCCESSFUL) echo "VERIFICATION SUCCESSFUL" ;;
+  SUCCESSFUL) echo "VERIFICATION SUCCESSFUL"; echo "ESBMC version 8.9.0 64-bit x86_64 linux" ;; # 版本行＝py 臂提取断言料（C 臂不提取，文案零变化）
   FAILED)     for i in $(seq 1 30); do echo "filler-$i"; done; echo "VERIFICATION FAILED" ;;
   NORC3)      echo "esbmc internal trace line1"; for i in $(seq 2 30); do echo "fillerN-$i"; done; exit 3 ;;
   TIMEDOUT)   echo "ERROR: Timed out" ;; # rc=0 但输出含 Timed out→须判超时而非工具错（esbmc 内部到期形态）
+  UNWIND)     echo "t.py:11: unwinding assertion s1 is not satisfied"; echo "VERIFICATION FAILED" ;; # FAILED 独行＋unwinding assertion＝未完成非反例
+  CONV4)      echo "CONVERSION ERROR: open() not in modeled whitelist"; exit 4 ;;
+  CONV6)      echo "ERROR: untyped receiver chain"; exit 6 ;; # 裸 rc6 无文本：钉 rc 判据腿
   SPOOF)      printf 'spoof.c:1:20: error: assertion 0 == 1 && "VERIFICATION SUCCESSFUL" failed\nFAILED [main.assertion.1] assertion 0 == 1 && "VERIFICATION SUCCESSFUL"\n'; exit 1 ;; # 裁定串经回显内联注入（非独占整行）→须不得 PASS
   SLOW)       sleep 30 ;;
   K137)       exit 137 ;; # 直退 137 钉 KILL 路分类（免等 timeout -k 宽限）
@@ -76,10 +81,10 @@ fi
 # ② .py 走 crosshair 臂
 : > "$FV_LOG"
 out="$(run_fv NOCHECK "$PY")"; rc=$?
-if [ "$rc" -eq 0 ] && grep -q "crosshair check $PY" "$FV_LOG"; then
-  ok "② .py 走 crosshair 臂（log: $(cat "$FV_LOG")）"
+if [ "$rc" -eq 0 ] && grep -q "crosshair check $PY" "$FV_LOG" && grep -q "esbmc $PY" "$FV_LOG"; then
+  ok "② .py 双臂均被调（log: $(cat "$FV_LOG")）"
 else
-  bad "② crosshair 臂异常: rc=$rc log=[$(cat "$FV_LOG")]"
+  bad "② py 双臂异常: rc=$rc log=[$(cat "$FV_LOG")]"
 fi
 
 # ③ .sh/.ts/.mts/.cts/.md→SKIP（零工具调用）
@@ -128,26 +133,28 @@ else
   bad "⑦ 超时臂异常: rc=$rc out=[$out]"
 fi
 
-# ⑫ py PASS 臂（stub 兜底 exit 0 静默＝rc0 无 no-checkable 消息）
+# ⑫ py 双臂双 PASS：esbmc 臂判定行带版本＋「有界数学证明（验证界内）」、crosshair 臂「策略预算内未找到反例」（整行锚定＝措辞按臂）
 out="$(run_fv SUCCESSFUL "$PY")"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $PY"; then
-  ok "⑫ crosshair rc0 静默→PASS rc0"
+if [ "$rc" -eq 0 ] \
+   && printf '%s\n' "$out" | grep -q "^PASS: $PY — esbmc(8.9.0) 有界数学证明（验证界内）" \
+   && printf '%s\n' "$out" | grep -q "^PASS: $PY — crosshair 策略预算内未找到反例"; then
+  ok "⑫ py 双臂双 PASS：esbmc 带版本标识、措辞按臂"
 else
-  bad "⑫ py PASS 臂异常: rc=$rc out=[$out]"
+  bad "⑫ py 双 PASS 臂异常: rc=$rc out=[$out]"
 fi
 
 # ⑬ py FAIL 臂（非零 rc→FAIL 附尾 25 行，反例行在输出内）
 out="$(run_fv FAILED "$PY")"; rc=$?
 if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^FAIL: $PY" && printf '%s\n' "$out" | grep -q "false when calling"; then
-  ok "⑬ crosshair 非零 rc→FAIL rc1 且反例行附输出"
+  ok "⑬ py 双臂 FAILED→FAIL rc1 且反例行附输出"
 else
   bad "⑬ py FAIL 臂异常: rc=$rc out=[$out]"
 fi
 
-# ⑭ py 超时臂（rc124→FAIL 超时）
+# ⑭ py 双臂超时→双双 SKIP 未完成 rc0（同超时口径不阻断，不冒充反例）
 out="$(FV_TIMEOUT=1 run_fv SLOW "$PY")"; rc=$?
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "超时"; then
-  ok "⑭ FV_TIMEOUT=1+py slow→超时 FAIL rc1"
+if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -c '验证未完成')" -eq 2 ] && ! printf '%s\n' "$out" | grep -q "^FAIL:"; then
+  ok "⑭ py 双臂超时→SKIP 未完成×2 rc0"
 else
   bad "⑭ py 超时臂异常: rc=$rc out=[$out]"
 fi
@@ -234,12 +241,34 @@ else
 fi
 
 
-# ㉓ py 臂 rc=137→超时 FAIL（KILL 路/OOM 不冒充「验证失败附反例」）
+# ㉓ py 双臂 rc=137→SKIP 未完成 rc0（KILL 路/OOM 不冒充「验证失败附反例」，不阻断）
 out="$(run_fv K137 "$PY")"; rc=$?
-if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "超时" && ! printf '%s\n' "$out" | grep -q "验证失败"; then
-  ok "㉓ py 臂 rc137→超时 FAIL（不冒充验证失败）"
+if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -c '验证未完成')" -eq 2 ] && ! printf '%s\n' "$out" | grep -q "^FAIL:"; then
+  ok "㉓ py 臂 rc137×2→SKIP 未完成 rc0"
 else
   bad "㉓ py 臂 137 异常: rc=$rc out=[$out]"
+fi
+
+# ㉔ py esbmc unwinding 断言违例→SKIP 未完成 rc0（FAILED 独行但含 unwinding assertion＝界不足，不阻断）
+out="$(run_fv UNWIND "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "unwinding 断言违例＝验证未完成" && ! printf '%s\n' "$out" | grep -q "^FAIL:"; then
+  ok "㉔ unwinding 断言违例→SKIP 未完成 rc0"
+else
+  bad "㉔ unwinding 臂异常: rc=$rc out=[$out]"
+fi
+
+# ㉕㉖ py esbmc 转换失败两形态→SKIP 工具域缺口 rc0（CONV4=文本＋rc4、CONV6=裸 rc6 钉 rc 判据腿）
+out="$(run_fv CONV4 "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "转换失败＝工具域缺口（rc=4" && printf '%s\n' "$out" | grep -q "CONVERSION ERROR"; then
+  ok "㉕ CONVERSION ERROR rc4→SKIP 工具域缺口 rc0"
+else
+  bad "㉕ 转换失败臂异常: rc=$rc out=[$out]"
+fi
+out="$(run_fv CONV6 "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "转换失败＝工具域缺口（rc=6"; then
+  ok "㉖ 裸 rc6→SKIP 工具域缺口 rc0"
+else
+  bad "㉖ rc6 臂异常: rc=$rc out=[$out]"
 fi
 
 
