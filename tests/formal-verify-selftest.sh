@@ -7,7 +7,7 @@
 #       ⑦FV_TIMEOUT=1+slow→超时 FAIL rc1 ⑧不存在文件→SKIP rc0 ⑨stub 输出 no checkable functions rc0→SKIP rc0
 #       ⑩缺工具（PATH 剥 stub 目录）→SKIP+提示 rc0 ⑪无参数→rc64 ⑫py PASS 臂 ⑬py FAIL 臂 ⑭py 超时臂
 #       ⑮esbmc 内部到期（Timed out 无裁定行）→超时 FAIL 不落工具错臂
-#       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队 ⑳建目录失败 fail-open ㉑互斥排队实锚
+#       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队 ⑳建目录失败 fail-open ㉑互斥排队实锚 ㉒㉓rc137 两臂分类
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FV="$ROOT/formal-verify/opencode/formal-verify.sh"
@@ -29,6 +29,7 @@ case "${STUB_MODE:-}" in
   TIMEDOUT)   echo "ERROR: Timed out" ;; # rc=0 但输出含 Timed out→须判超时而非工具错（esbmc 内部到期形态）
   SPOOF)      printf 'spoof.c:1:20: error: assertion 0 == 1 && "VERIFICATION SUCCESSFUL" failed\nFAILED [main.assertion.1] assertion 0 == 1 && "VERIFICATION SUCCESSFUL"\n'; exit 1 ;; # 裁定串经回显内联注入（非独占整行）→须不得 PASS
   SLOW)       sleep 30 ;;
+  K137)       exit 137 ;; # 直退 137 钉 KILL 路分类（免等 timeout -k 宽限）
 esac
 exit 0
 EOF
@@ -39,6 +40,7 @@ case "${STUB_MODE:-}" in
   NOCHECK) echo "WARNING: Targets found, but contain no checkable functions."; exit 0 ;;
   FAILED)  echo "t.py:4: error: false when calling f(0) (which returns 1)"; exit 1 ;;
   SLOW)    sleep 30 ;;
+  K137)    exit 137 ;; # 同上（py 臂归超时）
 esac
 exit 0
 EOF
@@ -195,8 +197,12 @@ else
 fi
 
 # ⑳ 建目录失败（XDG 父为普通文件 ENOTDIR，root/非 root 一致）→fail-open 直跑 PASS rc0
+# （独立 bin 带 flock——守卫须越过 flock 腿才被 mkdir 腿拦，复用 ⑱ 的无 flock bin 会恒真）
 : > "$SCRATCH/notadir"
-out="$(PATH="$FB" STUB_MODE=SUCCESSFUL XDG_CACHE_HOME="$SCRATCH/notadir/inner" bash "$FV" "$C")"; rc=$?
+FBD="$SCRATCH/fv-bin-flock"; mkdir -p "$FBD"
+for t in bash grep tail head timeout mkdir sleep flock; do ln -s "$(command -v "$t")" "$FBD/$t"; done
+cp "$STUB/esbmc" "$FBD/esbmc"
+out="$(PATH="$FBD" STUB_MODE=SUCCESSFUL XDG_CACHE_HOME="$SCRATCH/notadir/inner" bash "$FV" "$C")"; rc=$?
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C"; then
   ok "⑳ 建目录失败（ENOTDIR）→fail-open 直跑 PASS rc0"
 else
@@ -204,16 +210,38 @@ else
 fi
 
 
-# ㉑ 互斥真值（照 ocr-queue-gate-selftest ③b 家法）：背景持锁时真调用阻塞排队，释放后才 PASS——锁参数误改（-x→-s/-n/flock 丢失）在此变红
-flock -x "$SCRATCH/cache/formal-verify.lock" -c 'sleep 1.5' & hold=$!
+# ㉑ 互斥真值（照 ocr-queue-gate-selftest ③b 家法）：holder 先 LOCKED 握手（防 startup 竞速假红）持【共享-s】锁——
+# 正确 -x 请求仍冲突排队；脚本侧误退 -s 立即抢到 ms<1200 变红（双守卫，-x holder 挡不住 -s 互退）
+MARK="$SCRATCH/holder-ready"
+# shellcheck disable=SC2016 # MARK 经环境传入 -c 壳展开，单引号系有意（防父壳提前展开）
+MARK="$MARK" flock -s "$SCRATCH/cache/formal-verify.lock" -c 'echo LOCKED > "$MARK"; sleep 1.5' & hold=$!
+n=0; until [ -f "$MARK" ] || [ "$n" -ge 100 ]; do sleep 0.05; n=$((n+1)); done # 握手等待（5s 顶防 holder 夭折挂死）
 t0=$(date +%s%N)
 out="$(run_fv SUCCESSFUL "$C")"; rc=$?
-t1=$(date +%s%N); wait $hold; ms=$(( (t1-t0)/1000000 ))
+t1=$(date +%s%N); wait "$hold"; ms=$(( (t1-t0)/1000000 ))
 if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C" && [ "$ms" -ge 1200 ]; then
   ok "㉑ 互斥排队：背景持锁 1.5s 真调用阻塞 ${ms}ms 后 PASS rc0"
 else
   bad "㉑ 互斥异常: rc=$rc ms=$ms（<1200 即未排队）out=[$out]"
 fi
+
+# ㉒ C 臂 rc=137（KILL 路/OM 击杀）→工具错 FAIL（不落超时臂，rc 原样透传；stub 直退 137 免等 -k 宽限）
+out="$(run_fv K137 "$C")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "工具错误（rc=137" && ! printf '%s\n' "$out" | grep -q "超时"; then
+  ok "㉒ C 臂 rc137→工具错 FAIL（不冒充超时/验证结论）"
+else
+  bad "㉒ C 臂 137 异常: rc=$rc out=[$out]"
+fi
+
+
+# ㉓ py 臂 rc=137→超时 FAIL（KILL 路/OOM 不冒充「验证失败附反例」）
+out="$(run_fv K137 "$PY")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "超时" && ! printf '%s\n' "$out" | grep -q "验证失败"; then
+  ok "㉓ py 臂 rc137→超时 FAIL（不冒充验证失败）"
+else
+  bad "㉓ py 臂 137 异常: rc=$rc out=[$out]"
+fi
+
 
 
 # ⑧ 不存在文件→SKIP rc0（写后即删竞态 fail-open）
