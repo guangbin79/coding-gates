@@ -10,6 +10,7 @@
 #       ⑮esbmc 内部到期（Timed out 无裁定行）→超时 FAIL 不落工具错臂
 #       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队 ⑳建目录失败 fail-open ㉑互斥排队实锚 ㉒㉓rc137 两臂分类
 #       ㉔py unwinding 断言违例→SKIP 未完成 rc0 ㉕㉖esbmc 转换失败 rc4/裸 rc6→SKIP 工具域缺口 rc0
+#       ㉗unwinding 子串回显伪造（SPOOFUW：真 assertion 类别在场）→FAIL 不降级 rc1
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FV="$ROOT/formal-verify/opencode/formal-verify.sh"
@@ -29,7 +30,8 @@ case "${STUB_MODE:-}" in
   FAILED)     for i in $(seq 1 30); do echo "filler-$i"; done; echo "VERIFICATION FAILED" ;;
   NORC3)      echo "esbmc internal trace line1"; for i in $(seq 2 30); do echo "fillerN-$i"; done; exit 3 ;;
   TIMEDOUT)   echo "ERROR: Timed out" ;; # rc=0 但输出含 Timed out→须判超时而非工具错（esbmc 内部到期形态）
-  UNWIND)     echo "t.py:11: unwinding assertion s1 is not satisfied"; echo "VERIFICATION FAILED" ;; # FAILED 独行＋unwinding assertion＝未完成非反例
+  UNWIND)     printf '  FAILED       [f.unwinding.1]  line 3  unwinding assertion s1\n'; echo "VERIFICATION FAILED" ;; # 真形态：Results 属性类别段全 unwinding＝未完成非反例
+  SPOOFUW)    printf 't.py:2: assertion x > 0: unwinding assertion\ninjected FAILED [g.unwinding.2]\n  FAILED       [f.assertion.1]  line 2  assertion x > 0\n'; echo "VERIFICATION FAILED" ;; # 回显伪造子串＋假 unwinding 行，真 assertion 类别在场→须 FAIL 不降级
   CONV4)      echo "CONVERSION ERROR: open() not in modeled whitelist"; exit 4 ;;
   CONV6)      echo "ERROR: untyped receiver chain"; exit 6 ;; # 裸 rc6 无文本：钉 rc 判据腿
   SPOOF)      printf 'spoof.c:1:20: error: assertion 0 == 1 && "VERIFICATION SUCCESSFUL" failed\nFAILED [main.assertion.1] assertion 0 == 1 && "VERIFICATION SUCCESSFUL"\n'; exit 1 ;; # 裁定串经回显内联注入（非独占整行）→须不得 PASS
@@ -269,6 +271,14 @@ if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "转换失败＝工具域�
   ok "㉖ 裸 rc6→SKIP 工具域缺口 rc0"
 else
   bad "㉖ rc6 臂异常: rc=$rc out=[$out]"
+fi
+
+# ㉗ unwinding 子串回显伪造→FAIL 不降级（类别段判据：真 assertion 类别在场压过注入的 unwinding 噪声）
+out="$(run_fv SPOOFUW "$PY")"; rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^FAIL: $PY" && ! printf '%s\n' "$out" | grep -q "unwinding 断言违例"; then
+  ok "㉗ SPOOFUW 伪造→FAIL rc1 不降级 SKIP"
+else
+  bad "㉗ 伪造降级臂异常: rc=$rc out=[$out]"
 fi
 
 

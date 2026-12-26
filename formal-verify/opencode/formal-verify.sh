@@ -12,8 +12,11 @@
 #   coreutils timeout rc=124 或 esbmc --timeout 内部到期（无裁定行且输出含 "Timed out"，8.9.0 实证形态
 #   "ERROR: Timed out"）→FAIL 超时（注明超时≠不安全）；其余 rc→FAIL 工具错附输出头 10 行（不冒充验证结论）。
 # 判定（Py 双臂聚合；整体 FAIL 仅真反例，超时/unwinding＝未完成类不阻断，SKIP 不计 FAIL，退出码不变）：
-#   esbmc 臂（判定行带工具与版本标识，版本从输出尾提取）："VERIFICATION FAILED" 独行且输出含
-#   "unwinding assertion"→SKIP 未完成（展开界不足，非安全结论）；"VERIFICATION FAILED" 独行→FAIL 真反例
+#   esbmc 臂（判定行带工具与版本标识，版本从输出尾提取）："VERIFICATION FAILED" 独行且 Results 属性类别段
+#   全为 unwinding→SKIP 未完成（展开界不足，非安全结论）。类别段判据＝esbmc 属性 ID <name>.<class>.<n>
+#   的 <class> 段——防被验文件经 assert 消息回显伪造 "unwinding assertion" 子串把真反例降级成未完成
+#   （评审环 C 册 critical 修正；回显注入只能增行不能删真行：非 unwinding 类别在场或 Results 解析扑空
+#   均 FAIL fail-closed）；其余 "VERIFICATION FAILED" 独行→FAIL 真反例
 #   blocker 附尾 25 行；"VERIFICATION SUCCESSFUL" 独行→PASS「有界数学证明（验证界内）」；rc=124/137 或输出含
 #   "Timed out"→SKIP 未完成（input() 等非确定入口无 unwind 上限会展开爆炸）；rc=4/6 或 "CONVERSION ERROR"→
 #   SKIP 转换失败＝工具域缺口；其余→SKIP 无裁定（不冒充验证结论）。
@@ -46,7 +49,7 @@ run_locked() {
 }
 
 verify_one() {
-  local f="$1" out rc ext ver tag
+  local f="$1" out rc ext ver tag cls
   case "$f" in -*) f="./$f" ;; esac # 相对名以-开头补 ./：防被工具当旗标解析
   case "$f" in
     *.*) ext="${f##*.}" ;;
@@ -82,12 +85,13 @@ verify_one() {
         ver="$(printf '%s\n' "$out" | grep -ioE 'esbmc version [0-9][0-9.]*' | tail -1 | grep -oE '[0-9][0-9.]*')" # 版本取自输出尾，缺省裸名
         tag="esbmc${ver:+($ver)}"
         if printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION FAILED[[:space:]]*$'; then
-          if printf '%s\n' "$out" | grep -qi "unwinding assertion"; then # 展开断言违例＝界不足未完成，非安全结论（同超时口径）
-            note "SKIP: $f — $tag unwinding 断言违例＝验证未完成（非安全结论不阻断；可加 --unwind 或缩小验证范围后重跑）"
-          else
+          cls="$(printf '%s\n' "$out" | grep -oE 'FAILED[[:space:]]+\[[^][]+\]' | sed -E 's/.*\.([[:alnum:]_]+)\.[0-9]+\]$/\1/')" # 属性类别段；子串判据可被回显伪造（C 册 critical）——非 unwinding 类别在场或解析扑空均 FAIL fail-closed
+          if [ -z "$cls" ] || printf '%s\n' "$cls" | grep -qv '^unwinding$'; then
             FAILED_ANY=1
             note "FAIL: $f — $tag 验证失败（真反例 blocker，修代码后重跑）："
             printf '%s\n' "$out" | tail -25
+          else
+            note "SKIP: $f — $tag unwinding 断言违例＝验证未完成（非安全结论不阻断；可加 --unwind 或缩小验证范围后重跑）"
           fi
         elif printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION SUCCESSFUL[[:space:]]*$'; then
           note "PASS: $f — $tag 有界数学证明（验证界内）"
