@@ -11,7 +11,7 @@
 #   "VERIFICATION SUCCESSFUL" 独行→PASS；
 #   coreutils timeout rc=124 或 esbmc --timeout 内部到期（无裁定行且输出含 "Timed out"，8.9.0 实证形态
 #   "ERROR: Timed out"）→FAIL 超时（注明超时≠不安全）；其余 rc→FAIL 工具错附输出头 10 行（不冒充验证结论）。
-# 判定（Py 双臂聚合；整体 FAIL 仅真反例，超时/unwinding＝未完成类不阻断，SKIP 不计 FAIL，退出码不变）：
+# 判定（Py 双臂聚合；esbmc 臂 FAIL 仅真反例、crosshair 旧码工具错腿保留 FAIL fail-closed；超时/unwinding＝未完成类不阻断，SKIP 不计 FAIL，退出码不变）：
 #   esbmc 臂（判定行带工具与版本标识，版本从输出尾提取）："VERIFICATION FAILED" 独行且 Results 属性类别段
 #   全为 unwinding→SKIP 未完成（展开界不足，非安全结论）。类别段判据＝esbmc 属性 ID <name>.<class>.<n>
 #   的 <class> 段——防被验文件经 assert 消息回显伪造 "unwinding assertion" 子串把真反例降级成未完成

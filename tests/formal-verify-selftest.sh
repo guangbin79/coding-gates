@@ -30,7 +30,7 @@ case "${STUB_MODE:-}" in
   FAILED)     for i in $(seq 1 30); do echo "filler-$i"; done; echo "VERIFICATION FAILED" ;;
   NORC3)      echo "esbmc internal trace line1"; for i in $(seq 2 30); do echo "fillerN-$i"; done; exit 3 ;;
   TIMEDOUT)   echo "ERROR: Timed out" ;; # rc=0 但输出含 Timed out→须判超时而非工具错（esbmc 内部到期形态）
-  UNWIND)     printf '  FAILED       [f.unwinding.1]  line 3  unwinding assertion s1\n'; echo "VERIFICATION FAILED" ;; # 真形态：Results 属性类别段全 unwinding＝未完成非反例
+  UNWIND)     printf '  FAILED       [f.unwinding.1]  line 3  unwinding assertion s1\n'; echo "VERIFICATION FAILED" ;; # 合成形态钉全 unwinding 类别腿（真机 8.9.0 未观测到：真形态=assertion 类别＋消息含 unwinding assertion 字样→SPOOFUW，生产无 --unwind 落超时腿）
   SPOOFUW)    printf 't.py:2: assertion x > 0: unwinding assertion\ninjected FAILED [g.unwinding.2]\n  FAILED       [f.assertion.1]  line 2  assertion x > 0\n'; echo "VERIFICATION FAILED" ;; # 回显伪造子串＋假 unwinding 行，真 assertion 类别在场→须 FAIL 不降级
   CONV4)      echo "CONVERSION ERROR: open() not in modeled whitelist"; exit 4 ;;
   CONV6)      echo "ERROR: untyped receiver chain"; exit 6 ;; # 裸 rc6 无文本：钉 rc 判据腿
