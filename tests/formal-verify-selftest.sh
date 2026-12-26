@@ -7,7 +7,7 @@
 #       ⑦FV_TIMEOUT=1+slow→超时 FAIL rc1 ⑧不存在文件→SKIP rc0 ⑨stub 输出 no checkable functions rc0→SKIP rc0
 #       ⑩缺工具（PATH 剥 stub 目录）→SKIP+提示 rc0 ⑪无参数→rc64 ⑫py PASS 臂 ⑬py FAIL 臂 ⑭py 超时臂
 #       ⑮esbmc 内部到期（Timed out 无裁定行）→超时 FAIL 不落工具错臂
-#       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队
+#       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队 ⑳建目录失败 fail-open ㉑互斥排队实锚
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FV="$ROOT/formal-verify/opencode/formal-verify.sh"
@@ -166,8 +166,8 @@ else
   bad "⑯ 注入臂异常: rc=$rc out=[$out]"
 fi
 
-# ⑰ flock 排队正路（真臂经 run_locked）→锁文件建于 XDG_CACHE_HOME 且 PASS rc0
-out="$(XDG_CACHE_HOME="$SCRATCH/cache" run_fv SUCCESSFUL "$C")"; rc=$?
+# ⑰ flock 排队正路（真臂经 run_locked）→锁文件建于 XDG_CACHE_HOME 且 PASS rc0（run_fv 已钉 XDG，勿再前缀——前缀在函数调用后泄漏进测试 shell）
+out="$(run_fv SUCCESSFUL "$C")"; rc=$?
 if [ "$rc" -eq 0 ] && [ -f "$SCRATCH/cache/formal-verify.lock" ]; then
   ok "⑰ 真臂经 flock 排队：锁文件建于 XDG_CACHE_HOME（守卫/flock 参数回归锚）"
 else
@@ -180,19 +180,41 @@ for t in bash grep tail head timeout mkdir sleep; do ln -s "$(command -v "$t")" 
 cp "$STUB/esbmc" "$FB/esbmc"
 : > "$FV_LOG"
 out="$(PATH="$FB" STUB_MODE=SUCCESSFUL XDG_CACHE_HOME="$SCRATCH/cache-fo" bash "$FV" "$C")"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C" && grep -q "esbmc" "$FV_LOG"; then
-  ok "⑱ 缺 flock→fail-open 直跑（stub 被调 PASS rc0，rc/输出与无锁一致）"
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C" && grep -q "esbmc" "$FV_LOG" && [ ! -e "$SCRATCH/cache-fo" ]; then
+  ok "⑱ 缺 flock→fail-open 直跑（stub 被调 PASS rc0 且从未碰缓存目录＝守卫在 flock 腿短路）"
 else
   bad "⑱ fail-open 臂异常: rc=$rc out=[$out] log=[$(cat "$FV_LOG")]"
 fi
 
-# ⑲ SKIP 路径不建锁不排队（扩展名不路由→连缓存目录都不建）
-out="$(XDG_CACHE_HOME="$SCRATCH/cache-skip" run_fv SUCCESSFUL "$MD")"; rc=$?
+# ⑲ SKIP 路径不建锁不排队（扩展名不路由→连缓存目录都不建；直呼脚本——run_fv 会重钉 XDG 使本例恒真）
+out="$(PATH="$STUB:$PATH" STUB_MODE=SUCCESSFUL XDG_CACHE_HOME="$SCRATCH/cache-skip" bash "$FV" "$MD")"; rc=$?
 if [ "$rc" -eq 0 ] && [ ! -e "$SCRATCH/cache-skip" ]; then
   ok "⑲ SKIP 不建锁不排队（无锁文件无缓存目录）"
 else
   bad "⑲ SKIP 建锁异常: rc=$rc exists=$([ -e "$SCRATCH/cache-skip" ] && echo yes || echo no)"
 fi
+
+# ⑳ 建目录失败（XDG 父为普通文件 ENOTDIR，root/非 root 一致）→fail-open 直跑 PASS rc0
+: > "$SCRATCH/notadir"
+out="$(PATH="$FB" STUB_MODE=SUCCESSFUL XDG_CACHE_HOME="$SCRATCH/notadir/inner" bash "$FV" "$C")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C"; then
+  ok "⑳ 建目录失败（ENOTDIR）→fail-open 直跑 PASS rc0"
+else
+  bad "⑳ ENOTDIR 臂异常: rc=$rc out=[$out]"
+fi
+
+
+# ㉑ 互斥真值（照 ocr-queue-gate-selftest ③b 家法）：背景持锁时真调用阻塞排队，释放后才 PASS——锁参数误改（-x→-s/-n/flock 丢失）在此变红
+flock -x "$SCRATCH/cache/formal-verify.lock" -c 'sleep 1.5' & hold=$!
+t0=$(date +%s%N)
+out="$(run_fv SUCCESSFUL "$C")"; rc=$?
+t1=$(date +%s%N); wait $hold; ms=$(( (t1-t0)/1000000 ))
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C" && [ "$ms" -ge 1200 ]; then
+  ok "㉑ 互斥排队：背景持锁 1.5s 真调用阻塞 ${ms}ms 后 PASS rc0"
+else
+  bad "㉑ 互斥异常: rc=$rc ms=$ms（<1200 即未排队）out=[$out]"
+fi
+
 
 # ⑧ 不存在文件→SKIP rc0（写后即删竞态 fail-open）
 out="$(run_fv SUCCESSFUL "$GHOST")"; rc=$?

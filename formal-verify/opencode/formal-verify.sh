@@ -25,9 +25,9 @@ note() { printf '%s\n' "$*"; }
 
 # 机器级串行：求解器真调用经全局单文件排他锁排队（对齐 ocr-queue-gate：缺 flock/建目录失败/锁文件不可建 fail-open 直跑）；
 # 粒度=单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死；持有者被 FV_TIMEOUT 封顶，等待有界
-# （timeout -k 防无视 TERM 的休眠求解器无限持锁——KILL 路 rc=137 落工具错臂，正常 TERM 路 rc=124 不变；
+# （timeout -k 防无视 TERM 的休眠求解器无限持锁——KILL 路 rc=137：C 臂落工具错臂、Py 臂并入超时臂（不冒充验证结论），正常 TERM 路 rc=124 不变；
 #   flock -o 关子进程锁 fd 继承——孤儿求解器不再延锁）
-LOCK_FILE="${XDG_CACHE_HOME:-${HOME:-}/.cache}/formal-verify.lock"
+LOCK_FILE="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}/formal-verify.lock" # 后缀在括号外＝XDG/HOME 两分支同享；双缺→"/formal-verify.lock"→dirname 空 mkdir 必败→全 uid 一致 fail-open
 run_locked() {
   if command -v flock >/dev/null 2>&1 \
      && mkdir -p -- "${LOCK_FILE%/*}" 2>/dev/null \
@@ -75,7 +75,7 @@ verify_one() {
       fi
       out="$(run_locked timeout -k 10 "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
       rc=$?
-      if [ "$rc" -eq 124 ]; then
+      if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then # 137=timeout -k KILL 路（求解器无视 TERM）或 OOM 击杀：归超时臂，不冒充验证结论
         FAILED_ANY=1
         note "FAIL: $f — 超时（FV_TIMEOUT=${FV_TIMEOUT}s；超时≠不安全：可调大 FV_TIMEOUT 或缩小验证范围后重跑）"
       elif [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "no checkable functions"; then
