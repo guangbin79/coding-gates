@@ -7,6 +7,7 @@
 #       ⑦FV_TIMEOUT=1+slow→超时 FAIL rc1 ⑧不存在文件→SKIP rc0 ⑨stub 输出 no checkable functions rc0→SKIP rc0
 #       ⑩缺工具（PATH 剥 stub 目录）→SKIP+提示 rc0 ⑪无参数→rc64 ⑫py PASS 臂 ⑬py FAIL 臂 ⑭py 超时臂
 #       ⑮esbmc 内部到期（Timed out 无裁定行）→超时 FAIL 不落工具错臂
+#       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FV="$ROOT/formal-verify/opencode/formal-verify.sh"
@@ -55,7 +56,7 @@ CTS="$SCRATCH/x.cts"; printf 'const x: number = 1\n' > "$CTS"
 MD="$SCRATCH/x.md"; printf '# x\n' > "$MD"
 GHOST="$SCRATCH/ghost.c"   # ⑧ 恒不存在（不创建）
 
-run_fv() { PATH="$STUB:$PATH" STUB_MODE="$1" bash "$FV" "${@:2}"; }
+run_fv() { PATH="$STUB:$PATH" XDG_CACHE_HOME="$SCRATCH/cache" STUB_MODE="$1" bash "$FV" "${@:2}"; } # XDG 指 SCRATCH：锁文件不落真实 ~/.cache，并发跑自检互不锁
 
 # ① .c/.cpp/.cc/.cxx 走 esbmc 臂、参数含 --timeout 120（FV_TIMEOUT 置空钉缺省）、无 --unwinding-assertions（stub 调用日志取证）
 : > "$FV_LOG"
@@ -163,6 +164,34 @@ if [ "$rc" -eq 1 ] && ! printf '%s\n' "$out" | grep -q "^PASS:" && printf '%s\n'
   ok "⑯ 裁定串内联注入→FAIL rc1 不假 PASS（整行锚定生效）"
 else
   bad "⑯ 注入臂异常: rc=$rc out=[$out]"
+fi
+
+# ⑰ flock 排队正路（真臂经 run_locked）→锁文件建于 XDG_CACHE_HOME 且 PASS rc0
+out="$(XDG_CACHE_HOME="$SCRATCH/cache" run_fv SUCCESSFUL "$C")"; rc=$?
+if [ "$rc" -eq 0 ] && [ -f "$SCRATCH/cache/formal-verify.lock" ]; then
+  ok "⑰ 真臂经 flock 排队：锁文件建于 XDG_CACHE_HOME（守卫/flock 参数回归锚）"
+else
+  bad "⑰ flock 正路异常: rc=$rc lock=$([ -f "$SCRATCH/cache/formal-verify.lock" ] && echo yes || echo no)"
+fi
+
+# ⑱ 缺 flock→fail-open 直跑（REALBIN 系 PATH 无 flock＋stub esbmc 在场）→stub 被调 PASS rc0
+FB="$SCRATCH/failopen-bin"; mkdir -p "$FB"
+for t in bash grep tail head timeout mkdir sleep; do ln -s "$(command -v "$t")" "$FB/$t"; done
+cp "$STUB/esbmc" "$FB/esbmc"
+: > "$FV_LOG"
+out="$(PATH="$FB" STUB_MODE=SUCCESSFUL XDG_CACHE_HOME="$SCRATCH/cache-fo" bash "$FV" "$C")"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "^PASS: $C" && grep -q "esbmc" "$FV_LOG"; then
+  ok "⑱ 缺 flock→fail-open 直跑（stub 被调 PASS rc0，rc/输出与无锁一致）"
+else
+  bad "⑱ fail-open 臂异常: rc=$rc out=[$out] log=[$(cat "$FV_LOG")]"
+fi
+
+# ⑲ SKIP 路径不建锁不排队（扩展名不路由→连缓存目录都不建）
+out="$(XDG_CACHE_HOME="$SCRATCH/cache-skip" run_fv SUCCESSFUL "$MD")"; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$SCRATCH/cache-skip" ]; then
+  ok "⑲ SKIP 不建锁不排队（无锁文件无缓存目录）"
+else
+  bad "⑲ SKIP 建锁异常: rc=$rc exists=$([ -e "$SCRATCH/cache-skip" ] && echo yes || echo no)"
 fi
 
 # ⑧ 不存在文件→SKIP rc0（写后即删竞态 fail-open）
