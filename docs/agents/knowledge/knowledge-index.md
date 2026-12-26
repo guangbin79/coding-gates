@@ -6,3 +6,4 @@
 - [batch-edit 审计与归桶纪律](modules/batch-edit.md) — 内嵌模型可控 path 以输入真值折单行（全局 fold 毁合法行分隔）；成功/失败明细行靠「冒号后有无空格」区分；归桶输出封闭枚举
 - [git-guard janitor 入册腿纪律](modules/git-guard.md) — 铸名器与校验腿共享判名真源（WT_NAME_RE）勿另立形状；输出标记入册三重防伪；未实证钩子面建腿必配 saw 留痕；校验型 git 调用双吞 stdout（check-ref-format 会回显规范名）；探针型测试前提显式构造禁依赖环态；L2 core/L3 adapter 拆层判据与 symlink 挂载链 realpath 解析
 - [upgrade-sentinel 哨兵与聚合回归纪律](modules/upgrade-sentinel.md) — 聚合↔自检递归用 export 标记切；指纹写读同形（awk NF 首个非空行）；并发跑聚合=$$ tmp＋链检＋诚实 fail-open；setup 热重载须 cleanup abort
+- [formal-verify 双臂与串行闸纪律](modules/formal-verify.md) — .py 双臂（esbmc Py 前端＋crosshair 契约）四态聚合按臂措辞；flock 单文件串行闸 fail-open 三路＋CLI 直发绕过面在案；unwinding 判据用属性类别段防回显伪造；input() 展开爆炸 --unwind 收界；P0：合成 5/5 检出 0/3 误报、真实仓 0/5 转换失败属工具域缺口

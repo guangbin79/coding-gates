@@ -1,0 +1,38 @@
+# formal-verify 双臂与串行闸纪律
+
+来源：ag-6b2f6a64-ffdbe2（flock 串行闸）＋ag-6b2f7b05-3b56f2（.py 双臂），main 9b435e1..52c7c8f。
+
+## 路由与双臂语义
+- 按扩展名路由：`.c/.cpp/.cc/.cxx`→ESBMC；`.py`→双臂串跑（esbmc Py 前端＋CrossHair，两臂结果都出）；bash/TS 及其他→显式 SKIP；目标文件不存在→SKIP（写后即删竞态，fail-open）。
+- 双臂分工：esbmc Py 前端免契约 assert/属性驱动（与 C 臂同形态，不加 --unwind 上限）；CrossHair 只检带 `pre:`/`post:` 契约 docstring 的函数，无契约＝「no checkable functions」SKIP——补契约后重跑才算数。
+
+## 串行闸设计（对齐 ocr-queue-gate 语义，形态是 bash 内直 flock）
+- 求解器真调用经排他锁排队：锁文件 `${XDG_CACHE_HOME:-$HOME/.cache}/formal-verify.lock`（uid 级单文件），粒度＝单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死。
+- fail-open 三路（任一败即直跑不排队，退出码与输出不变）：缺 flock、锁父目录建不了、锁文件不可建不可写。锁路径双缺兜底（XDG/HOME 都空）→"/formal-verify.lock"→dirname 空 mkdir 必败→全 uid 一致 fail-open，不会误锁根文件。
+- 排队无限等但有界：持有者单文件被 FV_TIMEOUT 封顶；`timeout -k 10` 防 sleep 求解器无视 TERM 无限持锁——KILL 路 rc=137（C 臂落工具错、Py 臂并入超时＝未完成），TERM 路 rc=124 不变；`flock -o` 防子进程继承锁 fd（孤儿求解器不再延锁）。
+- 锁不改判定语义：rc 0/1/64、四类判定行文案全部不变。
+- 已知绕过面：闸只包住 formal-verify.sh 入口——手工直调 `esbmc <f> --unwind <n>`／`crosshair check`（SKILL.md 建议的手工收界重跑正是这条路）不经锁排队，可能与排队中的调用并发撞内存峰值；属记录在案的接受缺口，勿当闸失效误报。
+
+## 判定四态与聚合
+- 四态：PASS／FAIL 真反例（blocker）／FAIL 超时或工具错（C 臂）／SKIP（未完成类＋工具域缺口，不计 FAIL）。退出码 0=全 PASS/SKIP、1=存在 FAIL、64=无参数。
+- Py 双臂聚合：任一臂真反例（uncaught exception/属性反例）→整体 FAIL 注明臂与反例；unwinding 断言违例→未完成类不阻断（同超时口径）；esbmc 转换失败（rc=4/6、CONVERSION ERROR）→该臂 SKIP 记工具域缺口；跑了验证的臂全 PASS→整体 PASS。
+- PASS 措辞按臂，不得混用：esbmc＝「有界数学证明（验证界内）」；crosshair＝「策略预算内未找到反例」。
+- 防假 PASS 两闸：esbmc SUCCESSFUL 且「Generated 0 VCC」＝零可验性质不冒充数学证明→SKIP；crosshair「no checkable functions」→SKIP。
+- fail-closed 保留腿：rc=125（FV_TIMEOUT 非法值 timeout 拒跑＝配置错）→FAIL；crosshair rc≠0 且非「Could not import your code」→FAIL 附尾 25 行（反例输入在 error 行内）；「Could not import your code」＝加载即崩未产出验证结论→SKIP 不冒充反例，缺陷信号随输出可见。
+- 裁定行整行锚定防回显注入：trace/诊断回显恒带 file:line 前缀非独占整行，独占整行裁定只有工具自己打；FAIL 判定前置，两裁定并存按 FAIL fail-closed。
+- unwinding 判据用属性类别段而非子串（评审环 C 册 critical）：esbmc 属性 ID 形如 `<name>.<class>.<n>`，取 Results 段 `<class>` 判是否全 unwinding——被验文件经 assert 消息回显可伪造「unwinding assertion」子串把真反例降级成未完成；类别段判据下回显注入只能增行不能删真行：非 unwinding 类别在场或 Results 解析扑空均 FAIL fail-closed。
+
+## 入口语义与坑
+- C/C++：`main` 用具体参数调用＝只验具体执行路径；入参用未初始化局部变量传入＝验所有输入（单函数验证构造一层驱动 main）。
+- `input()` 爆炸坑：esbmc Py 前端对 `input()` 等非确定入口无 unwind 上限时循环展开爆炸（解析不收敛直至超时）→落 SKIP＝未完成；对策＝手工 `esbmc <f> --unwind <n>` 收界（实证 --unwind 10 出真判定）或重构避开 input()。`nondet_list()` 原语可用（构造非确定列表输入）。
+- ESBMC 无 `--unwinding-assertions` 旗标（展开断言默认生成），勿加。
+- esbmc 版本标识从输出尾提取（`esbmc version X.Y.Z`），判定行带工具＋版本，双臂可溯源。
+
+## P0 摸底数字（2026-12-26，16 样例）
+- 注入 bug 检出 5/5、误报 0/3、单样例约 400ms——合成样例层可用。
+- 真实仓 0/5 全转换失败＝工具域缺口非验证失败（两类根因：未类型化接收者链 rc=6；open() 模型白名单 rc=4）——对真实仓 Py 代码别期待开箱即验，转换失败记 SKIP 属预期行为。
+
+## 验收口径
+- 串行闸 verify：shellcheck 绿＋SKIP 不等锁（elapsed≤2s）＋持锁 sleep 3 时后续 .c 调用排队等满（elapsed≥3 且 PASS）＋rc64；见 ag-6b2f6a64 verify 命令。
+- 双臂 verify：注入 bug .py→rc=1 含 ZeroDivisionError；干净 .py→「有界」＋esbmc 版本标识；契约 .py→「预算内」；open() 转换失败→rc=0 含 SKIP；.c→PASS；无参数→rc64；见 ag-6b2f7b05 verify 命令。
+- 自检：`tests/formal-verify-selftest.sh`（锁后缀回归/py 137 归超时/自检补例等七轮评审环加固）。
