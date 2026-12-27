@@ -65,11 +65,11 @@ fi
 # unit 经 install.sh formal-verify 分支部署（formal-verify/fw-mem.slice→~/.config/systemd/user cp 落盘＋daemon-reload＋--runtime set-property）
 if command -v systemd-run >/dev/null 2>&1 \
    && systemctl --user cat fw-mem.slice >/dev/null 2>&1 \
-   && systemd-run --user --scope --slice=fw-mem.slice true >/dev/null 2>&1; then # 端到端试跑：cat 可读≠scope 可建（cgroup delegation 被沙箱收走/systemd-run 过旧/bus 断连时 cat 成 run 败→每次调用 rc=1 落 FAIL＝brick）——试跑败即拆前缀退化 prlimit 单层
+   && systemd-run -q --user --scope --slice=fw-mem.slice true >/dev/null 2>&1; then # 端到端试跑：须与运行期前缀同形（含 -q——-q 自 v236 才有，cat/scope 更早已在：不同形则旧 systemd 探测过运行期 invalid option＝brick）；cat 可读≠scope 可建（cgroup delegation 被沙箱收走/bus 断连时 cat 成 run 败→每次调用 rc=1 落 FAIL＝brick）——试跑败即拆前缀退化 prlimit 单层
   FV_SLICE=(systemd-run -q --user --scope --slice=fw-mem.slice) # -q 静「Running scope as unit」横幅：防其经 2>&1 入捕获成为 head -10 诊断窗/FAIL dump 首行挤掉真实诊断
 else
   FV_SLICE=()
-  note "WARN: fw-mem.slice 切片闸不可用（systemd-run/用户 bus/slice 缺一即拆前缀）——本次仅 prlimit 单层裸跑（多会话叠加总额连坐风险回归；./install.sh formal-verify 部署后自愈）" >&2
+  note "WARN: fw-mem.slice 切片闸不可用（systemd-run/用户 bus/slice 缺一或端到端试跑败即拆前缀）——本次仅 prlimit 单层裸跑（多会话叠加总额连坐风险回归；缺一者 ./install.sh formal-verify 部署后自愈；试跑败请查 cgroup delegation/用户 bus，重装不自愈）" >&2
 fi
 
 # 机器级串行：求解器真调用经全局单文件排他锁排队（对齐 ocr-queue-gate：缺 flock/建目录失败/锁文件不可建 fail-open 直跑）；

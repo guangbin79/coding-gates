@@ -211,9 +211,9 @@ fv_hint() {
 
 # fw_slice_deploy：fw-mem.slice 切片总额闸部署（三层内存治理第 2 层：单进程 prlimit 4G→切片总额 20G→整机）——
 # unit **cp 落盘**（非 link()：机器配置须自洽于 worktree 清理——链回本 env 的软链被 janitor 扫走即悬空＝切片闸静默退化 prlimit 单层；
-# 同 marker 守卫：落点已在场且非本工具落盘内容→跳过不覆盖，异源 unit 保全）＋daemon-reload 加载＋set-property 运行期即时生效；
+# 同 marker 守卫：落点已在场且非本工具落盘内容→跳过不覆盖，异源 unit 保全）＋daemon-reload 加载＋--runtime set-property 即时生效（值取自 unit 文件，运行期 drop-in 随会话终结自清）；
 # 机器配置步 fail-open：systemctl 缺失/bus 不可用/set-property 失败只 stderr 一行提示不拦截（formal-verify.sh 探测 slice 缺位自动拆前缀直跑）；
-# GATES_AUTO_INSTALL=0 豁免跳过（沙箱/验证门同 deps_hint 纪律）；回滚＝rm unit＋systemctl --user daemon-reload＋revert。
+# GATES_AUTO_INSTALL=0 豁免跳过（沙箱/验证门同 deps_hint 纪律）；回滚＝rm unit＋systemctl --user daemon-reload（--runtime drop-in 随会话终结自清；需立即清加 systemctl --user revert fw-mem.slice）。
 fw_slice_deploy() {
   local d="$HOME/.config/systemd/user"
   if [ "${GATES_AUTO_INSTALL:-1}" = "0" ]; then
@@ -234,11 +234,14 @@ fw_slice_deploy() {
     echo "提示：systemctl --user daemon-reload 失败（用户 bus 不可用？）——unit 已落盘未加载，运行期 fail-open 直跑（登录会话内重跑 ./install.sh formal-verify 生效）" >&2 || true
     return 0
   fi
-  systemctl --user revert fw-mem.slice >/dev/null 2>&1 || true # 清前版部署遗留的持久 control drop-in（set-property 无 --runtime 时代产物）——unit 文件恢复权威，防硬编码常量锁死生效限额
-  if systemctl --user set-property --runtime fw-mem.slice MemoryMax=20G MemorySwapMax=4G >/dev/null 2>&1; then # --runtime：即时生效且只活本用户会话——持久权威恒为 cp 落盘的 unit 文件（改 unit 重跑安装即生效，无常量钉死）
-    echo "提示：fw-mem.slice 部署完成（MemoryMax=20G MemorySwapMax=4G 切片总额闸，--runtime 即时生效重启后回落 unit 文件值；验证 systemctl --user show fw-mem.slice -p MemoryMax；回滚 rm $d/fw-mem.slice＋systemctl --user daemon-reload）" >&2 || true
+  systemctl --user revert fw-mem.slice >/dev/null 2>&1 || true # 清前版部署遗留的持久 control drop-in（set-property 无 --runtime 时代产物）；revert 连带清除运维自置 drop-in——异源守卫只护 unit 文件，自置 drop-in 重装即被清（unit 文件恢复权威，防硬编码常量锁死生效限额）
+  local mm msm
+  mm="$(sed -n 's/^MemoryMax=//p' "$d/fw-mem.slice" | head -n1)"
+  msm="$(sed -n 's/^MemorySwapMax=//p' "$d/fw-mem.slice" | head -n1)"
+  if [ -n "$mm" ] && [ -n "$msm" ] && systemctl --user set-property --runtime fw-mem.slice "MemoryMax=$mm" "MemorySwapMax=$msm" >/dev/null 2>&1; then # 值取自刚落盘 unit＝单一权威（--runtime 只活本用户会话，会话内改 unit 重跑安装即生效、无常量钉死）
+    echo "提示：fw-mem.slice 部署完成（MemoryMax=$mm MemorySwapMax=$msm 切片总额闸，--runtime 即时生效会话终回落 unit 文件值；验证 systemctl --user show fw-mem.slice -p MemoryMax；回滚 rm $d/fw-mem.slice＋systemctl --user daemon-reload）" >&2 || true
   else
-    echo "提示：set-property --runtime 失败——unit 已加载，新激活 scope 仍按 unit 文件值 20G/4G 受限（运行中 slice 即时生效需重跑）" >&2 || true
+    echo "提示：set-property --runtime 失败或 unit 值缺失——unit 已加载，新激活 scope 仍按 unit 文件值受限（运行中 slice 即时生效需重跑）" >&2 || true
   fi
   return 0
 }
