@@ -49,8 +49,8 @@ FAILED_ANY=0
 note() { printf '%s\n' "$*"; }
 
 if command -v prlimit >/dev/null 2>&1; then # 资源闸前缀（flock 只能 exec 真二进制→闸做成命令前缀而非函数）：prlimit 缺失＝空前缀裸跑留痕不 brick（沙箱/极简 PATH 面）
-  FV_ESBMC_CAP=(prlimit --as=$((FV_ESBMC_AS_MB * 1024 * 1024)))
-  FV_XH_CAP=(prlimit --as=$((FV_XH_AS_MB * 1024 * 1024)))
+  FV_ESBMC_CAP=(prlimit --as=$((10#$FV_ESBMC_AS_MB * 1024 * 1024))) # 10# 十进制归一：剥前导零防八进制误判/算术错致 cap 数组静默空＝裸跑（家法先例 bin/ocr-queued 2dcf87c）
+  FV_XH_CAP=(prlimit --as=$((10#$FV_XH_AS_MB * 1024 * 1024))) # 同上 10# 十进制归一
 else
   FV_ESBMC_CAP=()
   FV_XH_CAP=()
