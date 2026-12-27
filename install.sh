@@ -209,7 +209,7 @@ fv_hint() {
   return 0
 }
 
-# fw_slice_deploy：fw-mem.slice 切片总额闸部署（三层内存治理第 2 层：单进程 prlimit 4G→切片总额 20G→整机）——
+# fw_slice_deploy：fw-mem.slice 切片总额闸部署（三层内存治理第 2 层：单进程 prlimit 4G→切片总额 ⅔×MemTotal 自适应（GATES_FV_SLICE_MB 可覆盖）→整机）——
 # unit **cp 落盘**（非 link()：机器配置须自洽于 worktree 清理——链回本 env 的软链被 janitor 扫走即悬空＝切片闸静默退化 prlimit 单层；
 # 同 marker 守卫：落点已在场且非本工具落盘内容→跳过不覆盖，异源 unit 保全）＋daemon-reload 加载＋--runtime set-property 即时生效（值取自 unit 文件，运行期 drop-in 随会话终结自清）；
 # 机器配置步 fail-open：systemctl 缺失/bus 不可用/set-property 失败只 stderr 一行提示不拦截（formal-verify.sh 探测 slice 缺位自动拆前缀直跑）；
@@ -230,6 +230,17 @@ fw_slice_deploy() {
   fi
   mkdir -p -- "$d" 2>/dev/null || true # 行内理由：fail-open——目录建失败由下方 cp 落盘失败提示兜底呈现（fv_install_esbmc 兜底建目录同款）
   cp -f "$REPO/formal-verify/fw-mem.slice" "$d/fw-mem.slice" 2>/dev/null || { echo "提示：unit 落盘失败（源 $REPO/formal-verify/fw-mem.slice 缺失或 $d 不可写）——切片闸未部署，运行期 fail-open 直跑" >&2 || true; return 0; } # 行内理由：stderr 压制防刷屏，真实根因（源 unit 缺失／落点不可写）由本提示穷举呈现
+  local sm mt # 旋钮 GATES_FV_SLICE_MB（同 GATES_AUTO_INSTALL 族）：纯数字→覆盖直接采用；未设/非法/0→按机器内存自动推导
+  sm="${GATES_FV_SLICE_MB:-}"
+  case "$sm" in *[!0-9]*) sm='' ;; esac # 纯数字校验：非纯数字落空→自动推导
+  [ -n "$sm" ] && [ ${#sm} -lt 13 ] && sm=$((10#$sm)) || sm=0 # 10# 十进制归一剥前导零＋<13 位封顶防 MB×2^20 溢出 int64（家法先例 formal-verify 内存闸/bin/ocr-queued）
+  if [ "$sm" -lt 1 ]; then # 自动推导：SLICE_MB=MemTotal/3*2（bash 整数截断）；MemTotal 缺失/畸形→sm=0 留源 unit 20G 缺省＝fail-open
+    mt="$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null | head -n1)"
+    case "$mt" in ''|*[!0-9]*) mt=0 ;; esac
+    [ ${#mt} -lt 13 ] || mt=0 # 位数封顶同旋钮：畸形巨值防 $(( )) 溢出
+    sm=$((mt / 3 * 2))
+  fi
+  [ "$sm" -ge 1 ] && sed -i "s/^MemoryMax=.*/MemoryMax=$((sm * 1024 * 1024))/" "$d/fw-mem.slice" 2>/dev/null || true # 字节值写进落盘 unit＝持久权威；下方 --runtime set-property 段从 unit 提取（单一权威）自然跟随勿另行硬编码
   if ! systemctl --user daemon-reload >/dev/null 2>&1; then
     echo "提示：systemctl --user daemon-reload 失败（用户 bus 不可用？）——unit 已落盘未加载，运行期 fail-open 直跑（登录会话内重跑 ./install.sh formal-verify 生效）" >&2 || true
     return 0
