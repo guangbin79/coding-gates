@@ -4,6 +4,9 @@
 #       展开断言默认生成——ESBMC 无 --unwinding-assertions 旗标，勿加）
 #       .py → 双臂串跑：esbmc Python 前端（与 C 臂同形态，不加 --unwind 上限）＋ CrossHair（timeout FV_TIMEOUT crosshair check <f>）
 #       .sh/.ts/.mts/.cts 及其他扩展名 → SKIP（bash/TS 无生产级形式化工具）；
+#       资源闸：两臂均经 prlimit 封虚拟内存（esbmc 10G／crosshair 6G，FV_ESBMC_AS_MB/FV_XH_AS_MB 可调）——
+#       2026-12-25/26 实证 esbmc 单实例 15-17GB 双双触发内核 OOM 连坐 opencode serve 多轮重启；
+#       超限＝工具异常退出→FAIL 工具错／未完成类，宁可任务自死不连坐全机
 #       目标文件不存在 → SKIP（写后即删竞态，fail-open）
 # 判定（C 臂，按列举顺序短路；裁定行整行锚定——防被验文件经 esbmc 回显注入裁定串：
 #   trace/诊断回显行恒带 file:line 等前缀非独占整行，独占整行裁定只有 esbmc 自己打；FAIL 判定前置，
@@ -32,6 +35,10 @@ set -u
 
 FV_TIMEOUT="${FV_TIMEOUT:-120}"
 case "$FV_TIMEOUT" in *[!0-9]*) ;; 0) FV_TIMEOUT=120 ;; esac # coreutils timeout 0=不设超时：0 落回缺省防静默禁封顶；非数字保持透传（timeout rc125→工具错 FAIL fail-closed）
+FV_ESBMC_AS_MB="${FV_ESBMC_AS_MB:-10240}"
+case "$FV_ESBMC_AS_MB" in *[!0-9]*|'') FV_ESBMC_AS_MB=10240 ;; esac # 同上防静默禁封顶：非法值落回缺省
+FV_XH_AS_MB="${FV_XH_AS_MB:-6144}"
+case "$FV_XH_AS_MB" in *[!0-9]*|'') FV_XH_AS_MB=6144 ;; esac
 FAILED_ANY=0
 
 note() { printf '%s\n' "$*"; }
@@ -64,7 +71,7 @@ verify_one() {
         note "SKIP: $f — esbmc 未安装（ESBMC GitHub release v8.9 esbmc-linux.zip 解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）"
         return
       fi
-      out="$(run_locked timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
+      out="$(run_locked prlimit --as=$((FV_ESBMC_AS_MB * 1024 * 1024)) timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
       rc=$?
       if printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION FAILED[[:space:]]*$'; then
         FAILED_ANY=1
@@ -83,7 +90,7 @@ verify_one() {
       ;;
     py) # 双臂：esbmc Python 前端（与 C 臂同形态，不加 --unwind 上限）＋crosshair 契约臂；聚合＝任一臂真反例→FAIL，超时/unwinding＝未完成类不阻断，转换失败＝工具域缺口 SKIP
       if command -v esbmc >/dev/null 2>&1; then
-        out="$(run_locked timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
+        out="$(run_locked prlimit --as=$((FV_ESBMC_AS_MB * 1024 * 1024)) timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
         rc=$?
         ver="$(printf '%s\n' "$out" | grep -ioE 'esbmc version [0-9][0-9.]*' | tail -1 | grep -oE '[0-9][0-9.]*')" # 版本取自输出尾，缺省裸名
         tag="esbmc${ver:+($ver)}"
@@ -119,7 +126,7 @@ verify_one() {
         note "SKIP: $f — esbmc 未安装（Python 前端臂跳过；ESBMC GitHub release v8.9 esbmc-linux.zip 解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）"
       fi
       if command -v crosshair >/dev/null 2>&1; then
-        out="$(run_locked timeout -k 10 "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
+        out="$(run_locked prlimit --as=$((FV_XH_AS_MB * 1024 * 1024)) timeout -k 10 "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
         rc=$?
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then # 137=timeout -k KILL 路（求解器无视 TERM）或 OOM 击杀：归未完成，不冒充验证结论
           note "SKIP: $f — crosshair 超时＝验证未完成（非安全结论不阻断；可调大 FV_TIMEOUT 或缩小验证范围后重跑）"
