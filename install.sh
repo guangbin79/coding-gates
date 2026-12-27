@@ -230,17 +230,19 @@ fw_slice_deploy() {
   fi
   mkdir -p -- "$d" 2>/dev/null || true # 行内理由：fail-open——目录建失败由下方 cp 落盘失败提示兜底呈现（fv_install_esbmc 兜底建目录同款）
   cp -f "$REPO/formal-verify/fw-mem.slice" "$d/fw-mem.slice" 2>/dev/null || { echo "提示：unit 落盘失败（源 $REPO/formal-verify/fw-mem.slice 缺失或 $d 不可写）——切片闸未部署，运行期 fail-open 直跑" >&2 || true; return 0; } # 行内理由：stderr 压制防刷屏，真实根因（源 unit 缺失／落点不可写）由本提示穷举呈现
-  local sm mt # 旋钮 GATES_FV_SLICE_MB（同 GATES_AUTO_INSTALL 族）：纯数字→覆盖直接采用；未设/非法/0→按机器内存自动推导
+  local sm mt bytes=0 # sm=旋钮值单位 MB；mt=MemTotal 单位 kB；bytes＝写 unit 的字节数（汇合点，两臂各按源单位换算勿混乘）
   sm="${GATES_FV_SLICE_MB:-}"
   case "$sm" in *[!0-9]*) sm='' ;; esac # 纯数字校验：非纯数字落空→自动推导
   [ -n "$sm" ] && [ ${#sm} -lt 13 ] && sm=$((10#$sm)) || sm=0 # 10# 十进制归一剥前导零＋<13 位封顶防 MB×2^20 溢出 int64（家法先例 formal-verify 内存闸/bin/ocr-queued）
-  if [ "$sm" -lt 1 ]; then # 自动推导：SLICE_MB=MemTotal/3*2（bash 整数截断）；MemTotal 缺失/畸形→sm=0 留源 unit 20G 缺省＝fail-open
+  if [ "$sm" -ge 1 ]; then # 旋钮纯数字→MB 覆盖直接采用
+    bytes=$((sm * 1024 * 1024))
+  else # 自动推导：⅔×MemTotal，bytes=kB×1024——MemTotal 单位 kB 非 MB，错乘 1048576 得 TiB 级＝切片静默无闸（R1 blocker，ap-819116d42d5cb343 拒审）；缺失/畸形→bytes=0 留源 unit 20G 缺省＝fail-open
     mt="$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null | head -n1)"
     case "$mt" in ''|*[!0-9]*) mt=0 ;; esac
     [ ${#mt} -lt 13 ] || mt=0 # 位数封顶同旋钮：畸形巨值防 $(( )) 溢出
-    sm=$((mt / 3 * 2))
+    [ "$mt" -ge 1 ] && bytes=$((mt / 3 * 2 * 1024))
   fi
-  [ "$sm" -ge 1 ] && sed -i "s/^MemoryMax=.*/MemoryMax=$((sm * 1024 * 1024))/" "$d/fw-mem.slice" 2>/dev/null || true # 字节值写进落盘 unit＝持久权威；下方 --runtime set-property 段从 unit 提取（单一权威）自然跟随勿另行硬编码
+  [ "$bytes" -ge 1 ] && sed -i "s/^MemoryMax=.*/MemoryMax=$bytes/" "$d/fw-mem.slice" 2>/dev/null || true # 字节值写进落盘 unit＝持久权威；下方 --runtime set-property 段从 unit 提取（单一权威）自然跟随勿另行硬编码
   if ! systemctl --user daemon-reload >/dev/null 2>&1; then
     echo "提示：systemctl --user daemon-reload 失败（用户 bus 不可用？）——unit 已落盘未加载，运行期 fail-open 直跑（登录会话内重跑 ./install.sh formal-verify 生效）" >&2 || true
     return 0
