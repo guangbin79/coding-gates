@@ -4,9 +4,11 @@
 #       展开断言默认生成——ESBMC 无 --unwinding-assertions 旗标，勿加）
 #       .py → 双臂串跑：esbmc Python 前端（与 C 臂同形态，不加 --unwind 上限）＋ CrossHair（timeout FV_TIMEOUT crosshair check <f>）
 #       .sh/.ts/.mts/.cts 及其他扩展名 → SKIP（bash/TS 无生产级形式化工具）；
-#       资源闸：两臂均经 prlimit 封虚拟内存（esbmc 10G／crosshair 6G，FV_ESBMC_AS_MB/FV_XH_AS_MB 可调）——
+#       资源闸：两臂均经 prlimit 封虚拟内存（缺省 esbmc 4G／crosshair 4G，FV_ESBMC_AS_MB/FV_XH_AS_MB 可调）——
 #       2026-12-25/26 实证 esbmc 单实例 15-17GB 双双触发内核 OOM 连坐 opencode serve 多轮重启；
 #       超限＝工具异常退出→FAIL 工具错／未完成类，宁可任务自死不连坐全机
+#       2026-12-27 再实证：10G 闸内 fork 子进程页表分配失败仍触发系统级 OOM（31G 共租机杀 tmux-spawn opencode）
+#       →缺省调紧 4G（按本脚本实际负载定标，P0 摸底单样例 <1G；HXNavigation 级大核走自有 harness 不经此，例外旋钮临时抬）
 #       目标文件不存在 → SKIP（写后即删竞态，fail-open）
 # 判定（C 臂，按列举顺序短路；裁定行整行锚定——防被验文件经 esbmc 回显注入裁定串：
 #   trace/诊断回显行恒带 file:line 等前缀非独占整行，独占整行裁定只有 esbmc 自己打；FAIL 判定前置，
@@ -36,10 +38,10 @@ set -u
 
 FV_TIMEOUT="${FV_TIMEOUT:-120}"
 case "$FV_TIMEOUT" in *[!0-9]*) ;; 0) FV_TIMEOUT=120 ;; esac # coreutils timeout 0=不设超时：0 落回缺省防静默禁封顶；非数字保持透传（timeout rc125→工具错 FAIL fail-closed）
-FV_ESBMC_AS_MB="${FV_ESBMC_AS_MB:-10240}"
-case "$FV_ESBMC_AS_MB" in *[!0-9]*|'') FV_ESBMC_AS_MB=10240 ;; esac # 同上防静默禁封顶：非法值落回缺省
-FV_XH_AS_MB="${FV_XH_AS_MB:-6144}"
-case "$FV_XH_AS_MB" in *[!0-9]*|'') FV_XH_AS_MB=6144 ;; esac
+FV_ESBMC_AS_MB="${FV_ESBMC_AS_MB:-4096}"
+case "$FV_ESBMC_AS_MB" in *[!0-9]*|'') FV_ESBMC_AS_MB=4096 ;; esac # 同上防静默禁封顶：非法值落回缺省
+FV_XH_AS_MB="${FV_XH_AS_MB:-4096}"
+case "$FV_XH_AS_MB" in *[!0-9]*|'') FV_XH_AS_MB=4096 ;; esac
 FAILED_ANY=0
 
 note() { printf '%s\n' "$*"; }
