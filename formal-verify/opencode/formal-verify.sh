@@ -72,6 +72,8 @@ run_locked() {
 # 同名在场加 -N 后缀重掷防覆盖；落盘失败 fail-open：仅 stderr 一行提示，不阻断判定与退出码）
 fv_dump() {
   local f="$1" out="$2" base p i=1
+  f="${f##*/}" # basename：目录段剥离封死路径穿越
+  f="${f//[[:cntrl:]]/?}" # 控制字符剥除：LF/CR/ANSI 进日志路径与 stdout 提示行可碎行伪造行首判定前缀（C 册 F1）
   mkdir -p -- .review-loop 2>/dev/null
   base=".review-loop/formal-verify-${f##*/}-$(date +%s)"
   p="$base.log"
