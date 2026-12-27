@@ -39,9 +39,11 @@ set -u
 FV_TIMEOUT="${FV_TIMEOUT:-120}"
 case "$FV_TIMEOUT" in *[!0-9]*) ;; 0) FV_TIMEOUT=120 ;; esac # coreutils timeout 0=不设超时：0 落回缺省防静默禁封顶；非数字保持透传（timeout rc125→工具错 FAIL fail-closed）
 FV_ESBMC_AS_MB="${FV_ESBMC_AS_MB:-4096}"
-case "$FV_ESBMC_AS_MB" in *[!0-9]*|''|?????????????*) FV_ESBMC_AS_MB=4096 ;; esac # 同上防静默禁封顶：非法值/≥13 位纯数字落回缺省（MB×2^20 溢出 int64 回绕负值＝prlimit 静默无闸）
+case "$FV_ESBMC_AS_MB" in *[!0-9]*|'') FV_ESBMC_AS_MB=4096 ;; esac # 同上防静默禁封顶：非法值落回缺省
+[ "${#FV_ESBMC_AS_MB}" -ge 13 ] && FV_ESBMC_AS_MB=4096 # ≥13 位纯数字落回缺省（2^63/2^20=2^43 已 13 位；MB×2^20 溢出 int64 回绕负值＝prlimit 静默无闸）
 FV_XH_AS_MB="${FV_XH_AS_MB:-4096}"
-case "$FV_XH_AS_MB" in *[!0-9]*|''|?????????????*) FV_XH_AS_MB=4096 ;; esac
+case "$FV_XH_AS_MB" in *[!0-9]*|'') FV_XH_AS_MB=4096 ;; esac
+[ "${#FV_XH_AS_MB}" -ge 13 ] && FV_XH_AS_MB=4096 # 同上：≥13 位溢出区落回缺省
 FAILED_ANY=0
 
 note() { printf '%s\n' "$*"; }

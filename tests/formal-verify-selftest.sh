@@ -11,6 +11,7 @@
 #       ⑰flock 锁文件建于 XDG_CACHE_HOME ⑱缺 flock fail-open 直跑 ⑲SKIP 不建锁不排队 ⑳建目录失败 fail-open ㉑互斥排队实锚 ㉒㉓rc137 两臂分类
 #       ㉔py unwinding 断言违例→SKIP 未完成 rc0 ㉕㉖esbmc 转换失败 rc4/裸 rc6→SKIP 工具域缺口 rc0
 #       ㉗unwinding 子串回显伪造（SPOOFUW：真 assertion 类别在场）→FAIL 不降级 rc1 ㉘零 VCC→SKIP 防假 PASS ㉙rc125→FAIL 配置错 ㉚crosshair 无法加载→SKIP 不冒充反例
+#       ㉟㊊㊋内存闸旋钮：≥13 位溢出落回缺省/18000 直通/XH 同理（stub 记 /proc/self/limits 取证）
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FV="$ROOT/formal-verify/opencode/formal-verify.sh"
@@ -25,6 +26,7 @@ FV_LOG="$SCRATCH/calls.log"; : > "$FV_LOG"; export FV_LOG
 cat > "$STUB/esbmc" <<'EOF'
 #!/usr/bin/env bash
 echo "esbmc $*" >> "$FV_LOG"
+grep -i "max address space" /proc/self/limits | tr -s " " >> "$FV_LOG" # 内存闸取证：stub 是 prlimit 后代，self limits＝实际施限值（prlimit 真二进制不入 argv 日志）
 case "${STUB_MODE:-}" in
   SUCCESSFUL) echo "VERIFICATION SUCCESSFUL"; echo "ESBMC version 8.9.0 64-bit x86_64 linux" ;; # 版本行＝py 臂提取断言料（C 臂不提取，文案零变化）
   FAILED)     for i in $(seq 1 30); do echo "filler-$i"; done; echo "VERIFICATION FAILED" ;;
@@ -45,6 +47,7 @@ EOF
 cat > "$STUB/crosshair" <<'EOF'
 #!/usr/bin/env bash
 echo "crosshair $*" >> "$FV_LOG"
+grep -i "max address space" /proc/self/limits | tr -s " " >> "$FV_LOG" # 同上（XH 旋钮取证）
 case "${STUB_MODE:-}" in
   NOCHECK) echo "WARNING: Targets found, but contain no checkable functions."; exit 0 ;;
   FAILED)  echo "t.py:4: error: false when calling f(0) (which returns 1)"; exit 1 ;;
@@ -350,6 +353,31 @@ else
 fi
 
 
+
+# ㉟ 内存闸旋钮溢出守卫：≥13 位纯数字→落回缺省 4096（MB×2^20 溢出 int64 回绕负值＝prlimit 静默无闸——评审环三分册 B/C 册双中，stub limits 取证）
+out="$(FV_ESBMC_AS_MB=9000000000000 run_fv SUCCESSFUL "$C")"; rc=$?
+if [ "$rc" -eq 0 ] && tail -1 "$FV_LOG" | grep -q "Max address space 4294967296"; then
+  ok "㉟ ≥13 位内存闸旋钮落回缺省 4096（int64 溢出守卫在位）"
+else
+  bad "㉟ 溢出守卫臂异常: rc=$rc limits=[$(tail -1 "$FV_LOG")]"
+fi
+
+# ㊊ 合法巨值直通：18000 旋钮→施限 ≥18000MB（内核页粒度只上调不下调；大核例外路径不被守卫误伤）
+out="$(FV_ESBMC_AS_MB=18000 run_fv SUCCESSFUL "$C")"; rc=$?
+v18="$(tail -1 "$FV_LOG" | tr -s " " | grep -o "Max address space [0-9]*" | grep -o "[0-9]*$")"
+if [ "$rc" -eq 0 ] && [ -n "$v18" ] && [ "$v18" -ge 18874368000 ]; then
+  ok "㊊ 18000 合法巨值直通（施限 $v18 ≥18000MB）"
+else
+  bad "㊊ 直通臂异常: rc=$rc v=[$v18]"
+fi
+
+# ㊋ XH 旋钮同理：≥13 位→crosshair 臂落回缺省 4G（NOCHECK 走 SKIP 路不阻断）
+out="$(FV_XH_AS_MB=9000000000000 run_fv NOCHECK "$PY")"; rc=$?
+if [ "$rc" -eq 0 ] && tail -1 "$FV_LOG" | grep -q "Max address space 4294967296"; then
+  ok "㊋ XH ≥13 位旋钮落回缺省 4G（对称守卫在位）"
+else
+  bad "㊋ XH 守卫臂异常: rc=$rc limits=[$(tail -1 "$FV_LOG")]"
+fi
 
 # ⑧ 不存在文件→SKIP rc0（写后即删竞态 fail-open）
 out="$(run_fv SUCCESSFUL "$GHOST")"; rc=$?
