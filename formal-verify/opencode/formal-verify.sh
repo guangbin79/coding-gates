@@ -81,7 +81,7 @@ fv_dump() {
   if ( printf '%s\n' "$out" > "$p" ) 2>/dev/null; then # 子壳包裹：bash 自身重定向失败报错一并进子壳 stderr 被压——否则落盘失败时 stderr 出两行（A 册 F1）
     note "完整输出: $p"
   else
-    note "WARN: FAIL 完整输出落盘失败（.review-loop 不可写，仅保留截断输出）" >&2
+    note "WARN: FAIL 完整输出落盘失败（.review-loop 不可写，完整输出未保留）" >&2 # 中性措辞六臂全真值：C 超时臂本无截断输出（ocr-2）
   fi
 }
 

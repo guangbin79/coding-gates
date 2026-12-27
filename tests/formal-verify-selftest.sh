@@ -68,7 +68,7 @@ CTS="$SCRATCH/x.cts"; printf 'const x: number = 1\n' > "$CTS"
 MD="$SCRATCH/x.md"; printf '# x\n' > "$MD"
 GHOST="$SCRATCH/ghost.c"   # ⑧ 恒不存在（不创建）
 
-run_fv() { PATH="$STUB:$PATH" XDG_CACHE_HOME="$SCRATCH/cache" STUB_MODE="$1" bash "$FV" "${@:2}"; } # XDG 指 SCRATCH：锁文件不落真实 ~/.cache，并发跑自检互不锁
+run_fv() { ( cd "$SCRATCH" && PATH="$STUB:$PATH" XDG_CACHE_HOME="$SCRATCH/cache" STUB_MODE="$1" bash "$FV" "${@:2}" ); } # cd 进 SCRATCH：FAIL 落盘写 $SCRATCH/.review-loop 随 trap 清场不污调用方 cwd；XDG 指 SCRATCH 锁文件不落真实 ~/.cache，并发跑自检互不锁
 
 # ① .c/.cpp/.cc/.cxx 走 esbmc 臂、参数含 --timeout 120（FV_TIMEOUT 置空钉缺省）、无 --unwinding-assertions（stub 调用日志取证）
 : > "$FV_LOG"
@@ -306,6 +306,36 @@ if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q "无法加载模块＝无�
   ok "㉚ IMPFAIL 加载崩→SKIP rc0"
 else
   bad "㉚ IMPFAIL 臂异常: rc=$rc out=[$out]"
+fi
+
+# ㉛ FAIL 落盘契约：dump 建于 cwd 的 .review-loop（run_fv 已 cd 进 SCRATCH）、完整输出未截断（filler-1 在）、提示行指向该文件
+out="$(run_fv FAILED "$C")"; rc=$?
+log="$(printf '%s\n' "$out" | grep -oE 'formal-verify-a\.c-[0-9]+(-[0-9]+)?\.log' | head -1)" # (-N)? 容忍同名同秒重掷后缀——前置 FAIL 用例的 dump 与本例同秒时合法出现
+if [ "$rc" -eq 1 ] && [ -n "$log" ] && [ -f "$SCRATCH/.review-loop/$log" ] \
+   && grep -q "filler-1" "$SCRATCH/.review-loop/$log" && grep -q "VERIFICATION FAILED" "$SCRATCH/.review-loop/$log" \
+   && printf '%s\n' "$out" | grep -q "完整输出: .review-loop/$log"; then
+  ok "㉛ FAIL→完整落盘（filler-1 在＝未截断）＋提示行指向 dump"
+else
+  bad "㉛ FAIL 落盘异常: rc=$rc log=[$log] out=[$out]"
+fi
+
+# ㉜ PASS/SKIP 零写入：清场后 PASS+SKIP 混跑，.review-loop 不得被创建
+rm -rf "$SCRATCH/.review-loop"
+out="$(run_fv SUCCESSFUL "$C" "$MD")"; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$SCRATCH/.review-loop" ]; then
+  ok "㉜ PASS/SKIP 零写入（.review-loop 未创建）"
+else
+  bad "㉜ 零写入异常: rc=$rc exists=$([ -e "$SCRATCH/.review-loop" ] && echo yes || echo no)"
+fi
+
+# ㉝ py 双臂双 FAIL 同 basename 落盘→两文件互不覆盖（同秒走 -N 后缀重掷，跨秒异名同效）
+rm -rf "$SCRATCH/.review-loop"
+out="$(run_fv FAILED "$PY")"; rc=$?
+n1="$(find "$SCRATCH/.review-loop" -type f -name 'formal-verify-t.py-*.log' 2>/dev/null | wc -l)"
+if [ "$rc" -eq 1 ] && [ "$n1" -eq 2 ] && grep -h "false when calling" "$SCRATCH/.review-loop"/formal-verify-t.py-*.log >/dev/null 2>&1; then
+  ok "㉝ py 双臂双 FAIL→两文件互不覆盖（-N 重掷/异名同效）"
+else
+  bad "㉝ 双臂落盘异常: rc=$rc n=$n1"
 fi
 
 
