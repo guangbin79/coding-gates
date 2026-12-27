@@ -76,7 +76,7 @@ fv_dump() {
   base=".review-loop/formal-verify-${f##*/}-$(date +%s)"
   p="$base.log"
   while [ -e "$p" ]; do p="$base-$((i++)).log"; done
-  if printf '%s\n' "$out" > "$p" 2>/dev/null; then
+  if ( printf '%s\n' "$out" > "$p" ) 2>/dev/null; then # 子壳包裹：bash 自身重定向失败报错一并进子壳 stderr 被压——否则落盘失败时 stderr 出两行（A 册 F1）
     note "完整输出: $p"
   else
     note "WARN: FAIL 完整输出落盘失败（.review-loop 不可写，仅保留截断输出）" >&2
