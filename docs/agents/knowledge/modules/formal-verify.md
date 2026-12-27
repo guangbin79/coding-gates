@@ -15,7 +15,7 @@
 - ocr CLI 直发评审同类绕过面已收窄：detached 评审经 `ocr-queued` 启动器发射（bin/ocr-queued.sh，./install.sh ocr-queued 链入 ~/.local/bin）——与 ocr-queue-gate 同锁 ~/.opencodereview/review.lock 串行＋.ocr-queue-wait 心跳（OCR_QUEUE_HEARTBEAT_MS），绕过面收窄为「未用启动器的裸调 ocr」。
 
 ## 内存闸（prlimit）与共租安全
-- 两臂均经 prlimit 封虚拟内存：缺省 esbmc 4G／crosshair 4G（FV_ESBMC_AS_MB/FV_XH_AS_MB 可调，非法值落回缺省防静默禁封顶）；超限＝工具异常退出走既有 FAIL 工具错分支，判定语义与退出码零变化。
+- 两臂均经 prlimit 封虚拟内存：缺省 esbmc 4G／crosshair 4G（FV_ESBMC_AS_MB/FV_XH_AS_MB 可调，非法值/≥13 位纯数字落回缺省——MB×2^20 溢出 int64 回绕负值＝prlimit 静默无闸）；超限＝工具异常退出按臂走既有分支（C 臂 FAIL 工具错、Py esbmc 臂 SKIP 未完成/无裁定、crosshair 封顶失败落 FAIL），判定语义与退出码零变化。
 - 共租安全数学（31G 内存＋7G swap 共租机）：安全线＝单闸值×并发数＋常驻 ~4G（worker 会话叠加＋silicon-memory 常驻＋桌面）< 31G。缺省 4G 下三会话并发 4G×3＋4G＝16G 仍安全；旧缺省 10G 三并发 34G 已越线——2026-12-27 实证 10G 闸内 fork 子进程页表分配失败触发内核 OOM 杀 tmux-spawn opencode。
 - 大核例外（HXNavigation 级实测 ~18G）跑在自有 harness（20G 闸）不经本脚本；确需本脚本验大核时 FV_ESBMC_AS_MB=18000 临时抬，抬前先算共租安全线。
 
