@@ -30,6 +30,7 @@
 #   import your code"→SKIP 无法加载（加载即崩未产出验证结论，不冒充反例，缺陷信号随输出可见）；其余 rc→
 #   FAIL 附尾 25 行（反例输入在 error 行内）。两臂 PASS 措辞按臂区分，不得混用。
 # 退出码：0=全 PASS/SKIP；1=存在 FAIL；64=无参数。
+# FAIL 落盘：凡 FAIL 判定完整输出写 <cwd>/.review-loop/formal-verify-<basename>-<epoch秒>.log（判定输出附「完整输出: <path>」；落盘失败 fail-open 仅 stderr 一行；PASS/SKIP 零写入）。
 # 用法：formal-verify.sh <file> [file...]；FV_TIMEOUT 封顶单文件秒数，缺省 120。
 set -u
 
@@ -67,6 +68,21 @@ run_locked() {
   fi
 }
 
+# FAIL 落盘助手：完整输出写 .review-loop/formal-verify-<basename>-<epoch秒>.log（仅 FAIL 判定后调用——PASS/SKIP 不调用＝零写入；
+# 同名在场加 -N 后缀重掷防覆盖；落盘失败 fail-open：仅 stderr 一行提示，不阻断判定与退出码）
+fv_dump() {
+  local f="$1" out="$2" base p i=1
+  mkdir -p -- .review-loop 2>/dev/null
+  base=".review-loop/formal-verify-${f##*/}-$(date +%s)"
+  p="$base.log"
+  while [ -e "$p" ]; do p="$base-$((i++)).log"; done
+  if printf '%s\n' "$out" > "$p" 2>/dev/null; then
+    note "完整输出: $p"
+  else
+    note "WARN: FAIL 完整输出落盘失败（.review-loop 不可写，仅保留截断输出）" >&2
+  fi
+}
+
 verify_one() {
   local f="$1" out rc ext ver tag cls
   case "$f" in -*) f="./$f" ;; esac # 相对名以-开头补 ./：防被工具当旗标解析
@@ -85,15 +101,18 @@ verify_one() {
       if printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION FAILED[[:space:]]*$'; then
         FAILED_ANY=1
         note "FAIL: $f — ESBMC 验证失败（反例见下，修代码后重跑）："
+        fv_dump "$f" "$out"
         printf '%s\n' "$out" | tail -25
       elif printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION SUCCESSFUL[[:space:]]*$'; then
         note "PASS: $f — ESBMC 形式化验证通过（验证界内数学证明，非抽样）"
       elif [ "$rc" -eq 124 ] || printf '%s\n' "$out" | grep -qi "timed out"; then
         FAILED_ANY=1
         note "FAIL: $f — 超时（FV_TIMEOUT=${FV_TIMEOUT}s；超时≠不安全：可调大 FV_TIMEOUT 或缩小验证范围后重跑）"
+        fv_dump "$f" "$out"
       else
         FAILED_ANY=1
         note "FAIL: $f — ESBMC 工具错误（rc=$rc，非验证结论，不冒充形式化裁定）："
+        fv_dump "$f" "$out"
         printf '%s\n' "$out" | head -10
       fi
       ;;
@@ -108,6 +127,7 @@ verify_one() {
           if [ -z "$cls" ] || printf '%s\n' "$cls" | grep -qv '^unwinding$'; then
             FAILED_ANY=1
             note "FAIL: $f — $tag 验证失败（真反例 blocker，修代码后重跑）："
+            fv_dump "$f" "$out"
             printf '%s\n' "$out" | tail -25
           else
             note "SKIP: $f — $tag unwinding 断言违例＝验证未完成（非安全结论不阻断；可加 --unwind 或缩小验证范围后重跑）"
@@ -123,6 +143,7 @@ verify_one() {
         elif [ "$rc" -eq 125 ]; then # FV_TIMEOUT 非法值 timeout 拒跑＝配置错，fail-closed 对齐 C 臂既有合同（B-R2 F2）
           FAILED_ANY=1
           note "FAIL: $f — $tag 工具错误（rc=125，非验证结论——FV_TIMEOUT 非法值致 timeout 拒跑，fail-closed）："
+          fv_dump "$f" "$out"
           printf '%s\n' "$out" | head -10
         elif [ "$rc" -eq 4 ] || [ "$rc" -eq 6 ] || printf '%s\n' "$out" | grep -qi "conversion error"; then
           note "SKIP: $f — $tag 转换失败＝工具域缺口（rc=$rc，不冒充验证结论）："
@@ -149,6 +170,7 @@ verify_one() {
         else
           FAILED_ANY=1
           note "FAIL: $f — crosshair 验证失败（反例输入在 error 行内，修代码后重跑）："
+          fv_dump "$f" "$out"
           printf '%s\n' "$out" | tail -25
         fi
       else

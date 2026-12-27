@@ -16,6 +16,7 @@
 
 ## 判定四态与聚合
 - 四态：PASS／FAIL 真反例（blocker）／FAIL 超时或工具错（C 臂）／SKIP（未完成类＋工具域缺口，不计 FAIL）。退出码 0=全 PASS/SKIP、1=存在 FAIL、64=无参数。
+- FAIL 落盘：凡 FAIL 判定（真反例/超时/工具错）完整工具输出写 <cwd>/.review-loop/formal-verify-<basename>-<epoch秒>.log，FAIL 输出附「完整输出: <path>」——多文件 FAIL 各自成文件、同名在场加 -N 后缀不覆盖；落盘失败 fail-open 仅 stderr 一行不阻断判定；PASS/SKIP 零写入（ag-6b30f39d）。
 - Py 双臂聚合：任一臂真反例（uncaught exception/属性反例）→整体 FAIL 注明臂与反例；unwinding 断言违例→未完成类不阻断（同超时口径）；esbmc 转换失败（rc=4/6、CONVERSION ERROR）→该臂 SKIP 记工具域缺口；跑了验证的臂全 PASS→整体 PASS。
 - PASS 措辞按臂，不得混用：esbmc＝「有界数学证明（验证界内）」；crosshair＝「策略预算内未找到反例」。
 - 防假 PASS 两闸：esbmc SUCCESSFUL 且「Generated 0 VCC」＝零可验性质不冒充数学证明→SKIP；crosshair「no checkable functions」→SKIP。
