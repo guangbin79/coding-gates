@@ -9,6 +9,9 @@
 #       超限＝工具异常退出→FAIL 工具错／未完成类，宁可任务自死不连坐全机
 #       2026-12-27 再实证：10G 闸内 fork 子进程页表分配失败仍触发系统级 OOM（31G 共租机杀 tmux-spawn opencode）
 #       →缺省调紧 4G（按本脚本实际负载定标，P0 摸底单样例 <1G；HXNavigation 级大核走自有 harness 不经此，例外旋钮临时抬）
+#       2026-12-27 三层总额闸：esbmc/crosshair 另包 systemd-run --user --scope --slice=fw-mem.slice 前缀（unit 经 install.sh 部署，MemoryMax=20G
+#       ——12-27 实证多会话叠加单进程闸不限总额：fork 页表分配失败触发系统级 OOM；切片超限 memcg OOM 死在切片内＝受控 FAIL，整机不死；
+#       systemd-run/用户 bus/slice 缺一即拆前缀直跑保留 prlimit 层＋stderr 一行提示，切片层缺位不 brick 正常路径 fail-open）
 #       目标文件不存在 → SKIP（写后即删竞态，fail-open）
 # 判定（C 臂，按列举顺序短路；裁定行整行锚定——防被验文件经 esbmc 回显注入裁定串：
 #   trace/诊断回显行恒带 file:line 等前缀非独占整行，独占整行裁定只有 esbmc 自己打；FAIL 判定前置，
@@ -57,6 +60,16 @@ else
   note "WARN: prlimit 缺失——本次无内存闸裸跑（OOM 连坐风险回归；util-linux 在位即自愈）"
 fi
 
+# 切片总额闸前缀（三层内存治理第 2 层：prlimit 限单进程 4G，切片限所有求解器执行叠加 20G）：探测一次性做在脚本头——
+# systemd-run/用户 bus/slice 缺一即空前缀直跑（保留 prlimit 闸）＋stderr 一行提示，切片层缺位不 brick 正常路径（fail-open 同 prlimit 臂）；
+# unit 经 install.sh formal-verify 分支部署（formal-verify/fw-mem.slice→~/.config/systemd/user cp 落盘＋daemon-reload＋set-property）
+if command -v systemd-run >/dev/null 2>&1 && systemctl --user cat fw-mem.slice >/dev/null 2>&1; then
+  FV_SLICE=(systemd-run --user --scope --slice=fw-mem.slice)
+else
+  FV_SLICE=()
+  note "WARN: fw-mem.slice 切片闸不可用（systemd-run/用户 bus/slice 缺一即拆前缀）——本次仅 prlimit 单层裸跑（多会话叠加总额连坐风险回归；./install.sh formal-verify 部署后自愈）" >&2
+fi
+
 # 机器级串行：求解器真调用经全局单文件排他锁排队（对齐 ocr-queue-gate：缺 flock/建目录失败/锁文件不可建 fail-open 直跑）；
 # 粒度=单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死；持有者被 FV_TIMEOUT 封顶，等待有界
 # （timeout -k 防无视 TERM 的休眠求解器无限持锁——KILL 路 rc=137：C 臂落工具错臂、Py 臂并入超时臂（不冒充验证结论），正常 TERM 路 rc=124 不变；
@@ -102,7 +115,7 @@ verify_one() {
         note "SKIP: $f — esbmc 未安装（ESBMC GitHub release v8.9 esbmc-linux.zip 解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）"
         return
       fi
-      out="$(run_locked ${FV_ESBMC_CAP[@]+"${FV_ESBMC_CAP[@]}"} timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
+      out="$(run_locked ${FV_SLICE[@]+"${FV_SLICE[@]}"} ${FV_ESBMC_CAP[@]+"${FV_ESBMC_CAP[@]}"} timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
       rc=$?
       if printf '%s\n' "$out" | grep -qE '^[[:space:]]*VERIFICATION FAILED[[:space:]]*$'; then
         FAILED_ANY=1
@@ -117,14 +130,14 @@ verify_one() {
         fv_dump "$f" "$out"
       else
         FAILED_ANY=1
-        note "FAIL: $f — ESBMC 工具错误（rc=$rc，非验证结论，不冒充形式化裁定）："
+        note "FAIL: $f — ESBMC 工具错误（rc=$rc，非验证结论，不冒充形式化裁定；rc=137／输出含 ENOMEM 的 fork 页表分配失败形态可能触及 fw-mem.slice 切片总额 20G——多会话叠加受控 FAIL 死在切片内，整机不受累）："
         fv_dump "$f" "$out"
         printf '%s\n' "$out" | head -10
       fi
       ;;
     py) # 双臂：esbmc Python 前端（与 C 臂同形态，不加 --unwind 上限）＋crosshair 契约臂；聚合＝任一臂真反例→FAIL，超时/unwinding＝未完成类不阻断，转换失败＝工具域缺口 SKIP
       if command -v esbmc >/dev/null 2>&1; then
-        out="$(run_locked ${FV_ESBMC_CAP[@]+"${FV_ESBMC_CAP[@]}"} timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
+        out="$(run_locked ${FV_SLICE[@]+"${FV_SLICE[@]}"} ${FV_ESBMC_CAP[@]+"${FV_ESBMC_CAP[@]}"} timeout -k 10 "$FV_TIMEOUT" esbmc "$f" --timeout "$FV_TIMEOUT" 2>&1)"
         rc=$?
         ver="$(printf '%s\n' "$out" | grep -ioE 'esbmc version [0-9][0-9.]*' | tail -1 | grep -oE '[0-9][0-9.]*')" # 版本取自输出尾，缺省裸名
         tag="esbmc${ver:+($ver)}"
@@ -162,7 +175,7 @@ verify_one() {
         note "SKIP: $f — esbmc 未安装（Python 前端臂跳过；ESBMC GitHub release v8.9 esbmc-linux.zip 解压后 ln -sf release/bin/esbmc 进 ~/.local/bin）"
       fi
       if command -v crosshair >/dev/null 2>&1; then
-        out="$(run_locked ${FV_XH_CAP[@]+"${FV_XH_CAP[@]}"} timeout -k 10 "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
+        out="$(run_locked ${FV_SLICE[@]+"${FV_SLICE[@]}"} ${FV_XH_CAP[@]+"${FV_XH_CAP[@]}"} timeout -k 10 "$FV_TIMEOUT" crosshair check "$f" 2>&1)"
         rc=$?
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then # 137=timeout -k KILL 路（求解器无视 TERM）或 OOM 击杀：归未完成，不冒充验证结论
           note "SKIP: $f — crosshair 超时＝验证未完成（非安全结论不阻断；可调大 FV_TIMEOUT 或缩小验证范围后重跑）"

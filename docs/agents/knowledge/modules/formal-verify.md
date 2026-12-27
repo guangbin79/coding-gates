@@ -15,6 +15,7 @@
 - ocr CLI 直发评审同类绕过面已收窄：detached 评审经 `ocr-queued` 启动器发射（bin/ocr-queued.sh，./install.sh ocr-queued 链入 ~/.local/bin）——与 ocr-queue-gate 同锁 ~/.opencodereview/review.lock 串行＋.ocr-queue-wait 心跳（OCR_QUEUE_HEARTBEAT_MS），绕过面收窄为「未用启动器的裸调 ocr」。
 
 ## 内存闸（prlimit）与共租安全
+- 三层内存治理（2026-12-27，ag-6b31098a）：单进程 prlimit 4G（限单个求解器地址空间，防单进程失控）→ fw-mem.slice 切片总额 20G（systemd user slice MemoryMax=20G/MemorySwapMax=4G——所有求解器执行经 `systemd-run --user --scope --slice=fw-mem.slice` 进同一切片，多会话叠加超限 memcg OOM 死在切片内＝受控 FAIL 工具错、整机不死；12-27 fork 页表分配失败连坐 OOM 的对策）→ 整机 31G（共租物理硬顶，最后一道不可越的墙）。脚本侧 fail-open：systemd-run/用户 bus/slice 缺一即拆前缀直跑（保留 prlimit 层）＋stderr 一行提示，勿让切片层 brick 正常路径；部署经 `./install.sh formal-verify`（unit cp 落盘 ~/.config/systemd/user＋daemon-reload＋set-property 即时生效；异源 unit 在场跳过不覆盖；GATES_AUTO_INSTALL=0 豁免），回滚＝rm unit＋daemon-reload＋revert。
 - 两臂均经 prlimit 封虚拟内存：缺省 esbmc 4G／crosshair 4G（FV_ESBMC_AS_MB/FV_XH_AS_MB 可调，非法值/≥13 位纯数字落回缺省——MB×2^20 溢出 int64 回绕负值＝prlimit 静默无闸）；超限＝工具异常退出按臂走既有分支（C 臂 FAIL 工具错、Py esbmc 臂 SKIP 未完成/无裁定、crosshair 封顶失败落 FAIL），判定语义与退出码零变化。
 - 共租安全数学（31G 内存＋7G swap 共租机）：安全线＝单闸值×并发数＋常驻 ~4G（worker 会话叠加＋silicon-memory 常驻＋桌面）< 31G。缺省 4G 下三会话并发 4G×3＋4G＝16G 仍安全；旧缺省 10G 三并发 34G 已越线——2026-12-27 实证 10G 闸内 fork 子进程页表分配失败触发内核 OOM 杀 tmux-spawn opencode。
 - 大核例外（HXNavigation 级实测 ~18G）跑在自有 harness（20G 闸）不经本脚本；确需本脚本验大核时 FV_ESBMC_AS_MB=18000 临时抬，抬前先算共租安全线。
@@ -43,3 +44,4 @@
 - 串行闸 verify：shellcheck 绿＋SKIP 不等锁（elapsed≤2s）＋持锁 sleep 3 时后续 .c 调用排队等满（elapsed≥3 且 PASS）＋rc64；见 ag-6b2f6a64 verify 命令。
 - 双臂 verify：注入 bug .py→rc=1 含 ZeroDivisionError；干净 .py→「有界」＋esbmc 版本标识；契约 .py→「预算内」；open() 转换失败→rc=0 含 SKIP；.c→PASS；无参数→rc64；见 ag-6b2f7b05 verify 命令。
 - 自检：`tests/formal-verify-selftest.sh`（锁后缀回归/py 137 归超时/自检补例等六轮评审环加固，另含 verify 门 A4）。
+- 切片闸 verify（ag-6b31098a）：shellcheck＋脚本含 fw-mem.slice/systemd-run＋知识页含「三层」＋trivial .c 端到端 PASS（前缀复合不 brick 正常路径）；见 ag-6b31098a-7a179d verify 命令。

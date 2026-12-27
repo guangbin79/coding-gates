@@ -7,6 +7,8 @@
 # syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖，有映射缺失先 try_install 自动安装）与 bun（.ts 语法裁决器，无映射只提示不代装）
 # （GATES_AUTO_INSTALL=0 豁免：跳过一切安装尝试恢复纯提示，沙箱/验证门专用），复检仍缺 stderr 提示不拦截。
 # formal-verify 目标附加探测 esbmc/crosshair（缺失先代装：esbmc pinned v8.9 release zip 自定义安装进 ~/.local/opt＋软链、crosshair 走 pipx——pipx 缺失只提示；GATES_AUTO_INSTALL=0 豁免同上），复检仍缺 stderr 提示不拦截。
+# formal-verify 目标另部署 fw-mem.slice 切片总额闸（unit cp 落盘进 ~/.config/systemd/user＋systemctl --user daemon-reload＋set-property 即时生效；
+# 异源 unit 在场跳过不覆盖；systemctl 缺失/用户 bus 不可用/GATES_AUTO_INSTALL=0 豁免——stderr 一行提示不拦截，formal-verify.sh 运行期 fail-open 直跑兜底）。
 set -euo pipefail
 
 usage() {
@@ -207,6 +209,39 @@ fv_hint() {
   return 0
 }
 
+# fw_slice_deploy：fw-mem.slice 切片总额闸部署（三层内存治理第 2 层：单进程 prlimit 4G→切片总额 20G→整机）——
+# unit **cp 落盘**（非 link()：机器配置须自洽于 worktree 清理——链回本 env 的软链被 janitor 扫走即悬空＝切片闸静默退化 prlimit 单层；
+# 同 marker 守卫：落点已在场且非本工具落盘内容→跳过不覆盖，异源 unit 保全）＋daemon-reload 加载＋set-property 运行期即时生效；
+# 机器配置步 fail-open：systemctl 缺失/bus 不可用/set-property 失败只 stderr 一行提示不拦截（formal-verify.sh 探测 slice 缺位自动拆前缀直跑）；
+# GATES_AUTO_INSTALL=0 豁免跳过（沙箱/验证门同 deps_hint 纪律）；回滚＝rm unit＋systemctl --user daemon-reload＋revert。
+fw_slice_deploy() {
+  local d="$HOME/.config/systemd/user"
+  if [ "${GATES_AUTO_INSTALL:-1}" = "0" ]; then
+    echo "提示：GATES_AUTO_INSTALL=0——跳过 fw-mem.slice 部署（沙箱/验证门豁免；机器配置步不进验证面）" >&2 || true
+    return 0
+  fi
+  if ! command -v systemctl >/dev/null 2>&1; then
+    echo "提示：systemctl 缺失——fw-mem.slice 切片闸未部署（运行期 fail-open 仅 prlimit 单层；systemd 机器重跑 ./install.sh formal-verify 补上）" >&2 || true
+    return 0
+  fi
+  if { [ -e "$d/fw-mem.slice" ] || [ -L "$d/fw-mem.slice" ]; } && ! { [ -f "$d/fw-mem.slice" ] && grep -q "formal-verify 求解器切片总额闸" "$d/fw-mem.slice" 2>/dev/null; }; then
+    echo "提示：$d/fw-mem.slice 已在场且非本工具落盘——跳过不覆盖（异源 unit 保全；确认后删除再重跑）" >&2 || true
+    return 0
+  fi
+  mkdir -p -- "$d" 2>/dev/null || true
+  cp -f "$REPO/formal-verify/fw-mem.slice" "$d/fw-mem.slice" 2>/dev/null || { echo "提示：unit 落盘失败（$d 不可写？）——切片闸未部署，运行期 fail-open 直跑" >&2 || true; return 0; }
+  if ! systemctl --user daemon-reload >/dev/null 2>&1; then
+    echo "提示：systemctl --user daemon-reload 失败（用户 bus 不可用？）——unit 已落盘未加载，运行期 fail-open 直跑（登录会话内重跑 ./install.sh formal-verify 生效）" >&2 || true
+    return 0
+  fi
+  if systemctl --user set-property fw-mem.slice MemoryMax=20G MemorySwapMax=4G >/dev/null 2>&1; then
+    echo "提示：fw-mem.slice 部署完成（MemoryMax=20G MemorySwapMax=4G 切片总额闸；验证 systemctl --user show fw-mem.slice -p MemoryMax；回滚 rm $d/fw-mem.slice＋systemctl --user daemon-reload＋systemctl --user revert fw-mem.slice）" >&2 || true
+  else
+    echo "提示：set-property 失败——unit 已加载，新激活 scope 仍按 unit 文件值 20G/4G 受限（运行中 slice 即时生效需重跑）" >&2 || true
+  fi
+  return 0
+}
+
 case "$1" in
   req-gate)
     link "$PLUGINS/req-gate-enforcer.ts" "$REPO/req-gate/req-gate-enforcer.ts"
@@ -275,6 +310,7 @@ case "$1" in
     link "$SKILLS/formal-verify" "$REPO/formal-verify/opencode"
     link "$BIN/formal-verify" "$REPO/formal-verify/opencode/formal-verify.sh"
     fv_hint
+    fw_slice_deploy
     ;;
   *) usage ;;
 esac
