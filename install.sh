@@ -307,10 +307,12 @@ case "$1" in
     link "$PLUGINS/gy-worktree-strategy.ts" "$REPO/gy-worktree-strategy/gy-worktree-strategy.ts" # worktree strategy 插件（T3）
     ;;
   formal-verify)
+    # fw_slice_deploy 先于链接：异源 gate 链接在场时（gate 属主仓/env 交叉安装常态）link() 拒绝 exit 1——
+    # 机器配置步（slice 部署）若排链后永远够不到；部署物先落、链接守卫照旧拒绝不掩盖
+    fw_slice_deploy
     link "$SKILLS/formal-verify" "$REPO/formal-verify/opencode"
     link "$BIN/formal-verify" "$REPO/formal-verify/opencode/formal-verify.sh"
     fv_hint
-    fw_slice_deploy
     ;;
   *) usage ;;
 esac
