@@ -253,7 +253,7 @@ case "$1" in
     ocr_version_hint
     ;;
   ocr-queued)
-    link "$BIN/ocr-queued" "$REPO/bin/ocr-queued" # ocr 排队启动器：CLI 直发评审走 review.lock 串行＋心跳（wt-new 同款 ~/.local/bin CLI 惯例）
+    link "$BIN/ocr-queued" "$REPO/bin/ocr-queued.sh" # ocr 排队启动器：CLI 直发评审走 review.lock 串行＋心跳（formal-verify 同款源带 .sh 链出裸名惯例）
     ;;
   ocr-lint-rules)
     link "$HOME/.opencodereview/rule.json" "$REPO/ocr-lint-rules/rule.json"

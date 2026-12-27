@@ -12,7 +12,7 @@
 - 排队无限等但有界：持有者单文件被 FV_TIMEOUT 封顶；`timeout -k 10` 防 sleep 求解器无视 TERM 无限持锁——KILL 路 rc=137（C 臂落工具错、Py 臂并入超时＝未完成），TERM 路 rc=124 不变；`flock -o` 防子进程继承锁 fd（孤儿求解器不再延锁）。
 - 锁不改判定语义：rc 0/1/64、四类判定行文案全部不变。
 - 已知绕过面：闸只包住 formal-verify.sh 入口——手工直调 `esbmc <f> --unwind <n>`／`crosshair check`（SKILL.md 建议的手工收界重跑正是这条路）不经锁排队，可能与排队中的调用并发撞内存峰值；属记录在案的接受缺口，勿当闸失效误报。
-- ocr CLI 直发评审同类绕过面已收窄：detached 评审经 `ocr-queued` 启动器发射（bin/ocr-queued，./install.sh ocr-queued 链入 ~/.local/bin）——与 ocr-queue-gate 同锁 ~/.opencodereview/review.lock 串行＋.ocr-queue-wait 心跳（OCR_QUEUE_HEARTBEAT_MS），绕过面收窄为「未用启动器的裸调 ocr」。
+- ocr CLI 直发评审同类绕过面已收窄：detached 评审经 `ocr-queued` 启动器发射（bin/ocr-queued.sh，./install.sh ocr-queued 链入 ~/.local/bin）——与 ocr-queue-gate 同锁 ~/.opencodereview/review.lock 串行＋.ocr-queue-wait 心跳（OCR_QUEUE_HEARTBEAT_MS），绕过面收窄为「未用启动器的裸调 ocr」。
 
 ## 判定四态与聚合
 - 四态：PASS／FAIL 真反例（blocker）／FAIL 超时或工具错（C 臂）／SKIP（未完成类＋工具域缺口，不计 FAIL）。退出码 0=全 PASS/SKIP、1=存在 FAIL、64=无参数。
