@@ -74,15 +74,15 @@ fv_dump() {
   local f="$1" out="$2" base p i=1
   f="${f##*/}" # basename：目录段剥离封死路径穿越
   f="${f//[[:cntrl:]]/?}" # 控制字符剥除：LF/CR/ANSI 进日志路径与 stdout 提示行可碎行伪造行首判定前缀（C 册 F1）
+  f="${f:0:64}" # basename 分量截 64：防 NAME_MAX(255) 超长 open 恒败永不落盘（B 册 F2）；截断段撞名由下方 noclobber 重掷兜底
   mkdir -p -- .review-loop 2>/dev/null
-  base=".review-loop/formal-verify-${f##*/}-$(date +%s)"
+  base=".review-loop/formal-verify-$f-$(date +%s)"
   p="$base.log"
-  while [ -e "$p" ]; do p="$base-$((i++)).log"; done
-  if ( printf '%s\n' "$out" > "$p" ) 2>/dev/null; then # 子壳包裹：bash 自身重定向失败报错一并进子壳 stderr 被压——否则落盘失败时 stderr 出两行（A 册 F1）
-    note "完整输出: $p"
-  else
-    note "WARN: FAIL 完整输出落盘失败（.review-loop 不可写，完整输出未保留）" >&2 # 中性措辞六臂全真值：C 超时臂本无截断输出（ocr-2）
-  fi
+  until ( set -o noclobber; printf '%s\n' "$out" > "$p" ) 2>/dev/null; do # noclobber 原子独占开：并发同秒撞名即失败重掷，后写者不再截断先写者（B 册 F1 64 路实证丢内容）；shell 层重定向诊断随子壳 stderr 整体压（A 册 F1）
+    p="$base-$((i++)).log"
+    [ "$i" -gt 64 ] && { note "WARN: FAIL 完整输出落盘失败（.review-loop 不可写或 basename 超长，完整输出未保留）" >&2; return; } # 重掷有界：环境性失败（ENOTDIR/EACCES/超长余量）64 连败即弃，fail-open 不阻断判定
+  done
+  note "完整输出: $p"
 }
 
 verify_one() {
