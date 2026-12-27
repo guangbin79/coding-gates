@@ -331,11 +331,22 @@ fi
 # ㉝ py 双臂双 FAIL 同 basename 落盘→两文件互不覆盖（同秒走 -N 后缀重掷，跨秒异名同效）
 rm -rf "$SCRATCH/.review-loop"
 out="$(run_fv FAILED "$PY")"; rc=$?
-n1="$(find "$SCRATCH/.review-loop" -type f -name 'formal-verify-t.py-*.log' 2>/dev/null | wc -l)"
-if [ "$rc" -eq 1 ] && [ "$n1" -eq 2 ] && grep -h "false when calling" "$SCRATCH/.review-loop"/formal-verify-t.py-*.log >/dev/null 2>&1; then
+n1="$(find "$SCRATCH/.review-loop" -type f -name 'formal-verify-t.py-*.log' 2>/dev/null | wc -l)" # 行内理由：红路径 .review-loop 可合法缺席（dump 未写），find 报错系噪音；rc/n 已在 bad 消息还原现场
+if [ "$rc" -eq 1 ] && [ "$n1" -eq 2 ] && grep -h "false when calling" "$SCRATCH/.review-loop"/formal-verify-t.py-*.log >/dev/null 2>&1; then # 行内理由：green 路径 grep 必命中，drop 系条件静默用法
   ok "㉝ py 双臂双 FAIL→两文件互不覆盖（-N 重掷/异名同效）"
 else
   bad "㉝ 双臂落盘异常: rc=$rc n=$n1"
+fi
+
+# ㉞ 落盘 fail-open：.review-loop 为普通文件→dump 64 连败弃写，WARN 仅 stderr 一行，判定与 rc 不受影响
+rm -rf "$SCRATCH/.review-loop"; touch "$SCRATCH/.review-loop" # 占位成普通文件：mkdir 必败→ENOTDIR，root/非 root 行为一致（chmod 法在 root 下失效）
+out="$(run_fv FAILED "$C" 2>&1)"; rc=$?; rm -f "$SCRATCH/.review-loop"
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q "^FAIL: $C" \
+   && [ "$(printf '%s\n' "$out" | grep -c 'WARN: FAIL 完整输出落盘失败')" -eq 1 ] \
+   && ! printf '%s\n' "$out" | grep -q '^完整输出:' && printf '%s\n' "$out" | grep -q "filler-30"; then
+  ok "㉞ 落盘失败 fail-open：WARN 一行不阻断判定与 rc"
+else
+  bad "㉞ fail-open 臂异常: rc=$rc out=[$out]"
 fi
 
 

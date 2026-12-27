@@ -74,8 +74,8 @@ fv_dump() {
   local f="$1" out="$2" base p i=1
   f="${f##*/}" # basename：目录段剥离封死路径穿越
   f="${f//[[:cntrl:]]/?}" # 控制字符剥除：LF/CR/ANSI 进日志路径与 stdout 提示行可碎行伪造行首判定前缀（C 册 F1）
-  f="${f:0:64}" # basename 分量截 64：防 NAME_MAX(255) 超长 open 恒败永不落盘（B 册 F2）；截断段撞名由下方 noclobber 重掷兜底
-  mkdir -p -- .review-loop 2>/dev/null
+  f="${f:0:48}" # basename 分量截 48＝字节安全上界：${f:N:M} 多字节 locale 按字符计，64×4B(UTF-8)=256B＋前缀/epoch/.log/-N 余量≈288B 超 NAME_MAX(255)→ENAMETOOLONG 恒败退化 WARN（B 册 F2＋轮2 ocr）；48×4B+32B=224B≤255 封死该路径；截断段撞名由下方 noclobber 重掷兜底
+  mkdir -p -- .review-loop 2>/dev/null # 行内理由：fail-open——mkdir 失败＝后续 open 恒败，真实根因（占位普通文件 ENOTDIR/EACCES）由下方 64 连败 WARN 兜底呈现
   base=".review-loop/formal-verify-$f-$(date +%s)"
   p="$base.log"
   until ( set -o noclobber; printf '%s\n' "$out" > "$p" ) 2>/dev/null; do # noclobber 原子独占开：并发同秒撞名即失败重掷，后写者不再截断先写者（B 册 F1 64 路实证丢内容）；shell 层重定向诊断随子壳 stderr 整体压（A 册 F1）
