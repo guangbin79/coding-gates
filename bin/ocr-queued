@@ -14,9 +14,11 @@
 # 同殒→残留属 best-effort 边缘（同 gate 组杀语义）；PID 极限复用同。
 
 HB_MS="${OCR_QUEUE_HEARTBEAT_MS:-}"
-case "$HB_MS" in ''|0|*[!0-9]*) HB_MS=30000 ;; esac # 同源 gate：空/非数字/0(falsy) 落缺省
-HB_MS=$((10#$HB_MS)) || HB_MS=30000 # gate 走 parseInt(_,10)：剥前导零防八进制误判/算术错忙转
-[ "${#HB_MS}" -gt 10 ] && HB_MS=30000 # 巨值封顶：防 sleep 死心跳/溢出回绕（自保向，gate clamp 路径不同）
+case "$HB_MS" in ''|*[!0-9]*) HB_MS=30000 ;; esac # 同源 gate：空/非数字落缺省
+[ "${#HB_MS}" -gt 10 ] && HB_MS=30000 # 原始串先封顶：≤10 位纯数字必 < 2^63，下式算术永不报错（防展开错炸壳/漏 stderr）
+HB_MS=$((10#$HB_MS)) || HB_MS=30000 # gate 走 parseInt(_,10)：剥前导零防八进制误判
+[ "$HB_MS" -eq 0 ] && HB_MS=30000 # 解析值 0（含 00/000…）皆 falsy，对齐 gate parseInt(..)||30000
+[ "$HB_MS" -gt 600000 ] && HB_MS=30000 # >10min/拍落缺省：心跳须活过 1200s 僵态梯首档（半档余量）
 [ "$HB_MS" -lt 50 ] && HB_MS=50 # 同 gate Math.max(50,…) 下限
 printf -v HB_S '%d.%03d' $((HB_MS / 1000)) $((HB_MS % 1000))
 
