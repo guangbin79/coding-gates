@@ -7,7 +7,7 @@
 # syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖，有映射缺失先 try_install 自动安装）与 bun（.ts 语法裁决器，无映射只提示不代装）
 # （GATES_AUTO_INSTALL=0 豁免：跳过一切安装尝试恢复纯提示，沙箱/验证门专用），复检仍缺 stderr 提示不拦截。
 # formal-verify 目标附加探测 esbmc/crosshair（缺失先代装：esbmc pinned v8.9 release zip 自定义安装进 ~/.local/opt＋软链、crosshair 走 pipx——pipx 缺失只提示；GATES_AUTO_INSTALL=0 豁免同上），复检仍缺 stderr 提示不拦截。
-# formal-verify 目标另部署 fw-mem.slice 切片总额闸（unit cp 落盘进 ~/.config/systemd/user＋systemctl --user daemon-reload＋set-property 即时生效；
+# formal-verify 目标另部署 fw-mem.slice 切片总额闸（unit cp 落盘进 ~/.config/systemd/user＋systemctl --user daemon-reload＋--runtime set-property 即时生效——持久权威恒为 unit 文件；
 # 异源 unit 在场跳过不覆盖；systemctl 缺失/用户 bus 不可用/GATES_AUTO_INSTALL=0 豁免——stderr 一行提示不拦截，formal-verify.sh 运行期 fail-open 直跑兜底）。
 set -euo pipefail
 
@@ -228,16 +228,17 @@ fw_slice_deploy() {
     echo "提示：$d/fw-mem.slice 已在场且非本工具落盘——跳过不覆盖（异源 unit 保全；确认后删除再重跑）" >&2 || true
     return 0
   fi
-  mkdir -p -- "$d" 2>/dev/null || true
-  cp -f "$REPO/formal-verify/fw-mem.slice" "$d/fw-mem.slice" 2>/dev/null || { echo "提示：unit 落盘失败（$d 不可写？）——切片闸未部署，运行期 fail-open 直跑" >&2 || true; return 0; }
+  mkdir -p -- "$d" 2>/dev/null || true # 行内理由：fail-open——目录建失败由下方 cp 落盘失败提示兜底呈现（fv_install_esbmc 兜底建目录同款）
+  cp -f "$REPO/formal-verify/fw-mem.slice" "$d/fw-mem.slice" 2>/dev/null || { echo "提示：unit 落盘失败（源 $REPO/formal-verify/fw-mem.slice 缺失或 $d 不可写）——切片闸未部署，运行期 fail-open 直跑" >&2 || true; return 0; } # 行内理由：stderr 压制防刷屏，真实根因（源 unit 缺失／落点不可写）由本提示穷举呈现
   if ! systemctl --user daemon-reload >/dev/null 2>&1; then
     echo "提示：systemctl --user daemon-reload 失败（用户 bus 不可用？）——unit 已落盘未加载，运行期 fail-open 直跑（登录会话内重跑 ./install.sh formal-verify 生效）" >&2 || true
     return 0
   fi
-  if systemctl --user set-property fw-mem.slice MemoryMax=20G MemorySwapMax=4G >/dev/null 2>&1; then
-    echo "提示：fw-mem.slice 部署完成（MemoryMax=20G MemorySwapMax=4G 切片总额闸；验证 systemctl --user show fw-mem.slice -p MemoryMax；回滚 rm $d/fw-mem.slice＋systemctl --user daemon-reload＋systemctl --user revert fw-mem.slice）" >&2 || true
+  systemctl --user revert fw-mem.slice >/dev/null 2>&1 || true # 清前版部署遗留的持久 control drop-in（set-property 无 --runtime 时代产物）——unit 文件恢复权威，防硬编码常量锁死生效限额
+  if systemctl --user set-property --runtime fw-mem.slice MemoryMax=20G MemorySwapMax=4G >/dev/null 2>&1; then # --runtime：即时生效且只活本用户会话——持久权威恒为 cp 落盘的 unit 文件（改 unit 重跑安装即生效，无常量钉死）
+    echo "提示：fw-mem.slice 部署完成（MemoryMax=20G MemorySwapMax=4G 切片总额闸，--runtime 即时生效重启后回落 unit 文件值；验证 systemctl --user show fw-mem.slice -p MemoryMax；回滚 rm $d/fw-mem.slice＋systemctl --user daemon-reload）" >&2 || true
   else
-    echo "提示：set-property 失败——unit 已加载，新激活 scope 仍按 unit 文件值 20G/4G 受限（运行中 slice 即时生效需重跑）" >&2 || true
+    echo "提示：set-property --runtime 失败——unit 已加载，新激活 scope 仍按 unit 文件值 20G/4G 受限（运行中 slice 即时生效需重跑）" >&2 || true
   fi
   return 0
 }

@@ -1,5 +1,5 @@
 # fw-mem.slice — formal-verify 求解器切片总额闸（三层内存治理第 2 层：单进程 prlimit 4G→切片总额 20G→整机）
-# 经 ./install.sh formal-verify 部署：unit cp 落盘 ~/.config/systemd/user＋systemctl --user daemon-reload＋set-property 即时生效
+# 经 ./install.sh formal-verify 部署：unit cp 落盘 ~/.config/systemd/user＋systemctl --user daemon-reload＋--runtime set-property 即时生效（重启后回落本文件值＝持久权威）
 [Slice]
 MemoryMax=20G
 MemorySwapMax=4G

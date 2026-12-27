@@ -62,16 +62,19 @@ fi
 
 # 切片总额闸前缀（三层内存治理第 2 层：prlimit 限单进程 4G，切片限所有求解器执行叠加 20G）：探测一次性做在脚本头——
 # systemd-run/用户 bus/slice 缺一即空前缀直跑（保留 prlimit 闸）＋stderr 一行提示，切片层缺位不 brick 正常路径（fail-open 同 prlimit 臂）；
-# unit 经 install.sh formal-verify 分支部署（formal-verify/fw-mem.slice→~/.config/systemd/user cp 落盘＋daemon-reload＋set-property）
-if command -v systemd-run >/dev/null 2>&1 && systemctl --user cat fw-mem.slice >/dev/null 2>&1; then
-  FV_SLICE=(systemd-run --user --scope --slice=fw-mem.slice)
+# unit 经 install.sh formal-verify 分支部署（formal-verify/fw-mem.slice→~/.config/systemd/user cp 落盘＋daemon-reload＋--runtime set-property）
+if command -v systemd-run >/dev/null 2>&1 \
+   && systemctl --user cat fw-mem.slice >/dev/null 2>&1 \
+   && systemd-run --user --scope --slice=fw-mem.slice true >/dev/null 2>&1; then # 端到端试跑：cat 可读≠scope 可建（cgroup delegation 被沙箱收走/systemd-run 过旧/bus 断连时 cat 成 run 败→每次调用 rc=1 落 FAIL＝brick）——试跑败即拆前缀退化 prlimit 单层
+  FV_SLICE=(systemd-run -q --user --scope --slice=fw-mem.slice) # -q 静「Running scope as unit」横幅：防其经 2>&1 入捕获成为 head -10 诊断窗/FAIL dump 首行挤掉真实诊断
 else
   FV_SLICE=()
   note "WARN: fw-mem.slice 切片闸不可用（systemd-run/用户 bus/slice 缺一即拆前缀）——本次仅 prlimit 单层裸跑（多会话叠加总额连坐风险回归；./install.sh formal-verify 部署后自愈）" >&2
 fi
 
 # 机器级串行：求解器真调用经全局单文件排他锁排队（对齐 ocr-queue-gate：缺 flock/建目录失败/锁文件不可建 fail-open 直跑）；
-# 粒度=单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死；持有者被 FV_TIMEOUT 封顶，等待有界
+# 粒度=单文件——锁只围工具调用，跨项目多文件调用在文件边界交错不饿死；持有者被 FV_TIMEOUT＋scope 创建 RPC 窗口封顶，等待有界
+# （切片前缀在 timeout 外：systemd-run 的 StartTransientUnit dbus RPC 发生在 timeout 起跳前，用户 manager 无响应时 sd-bus 方法超时 ~25s 内锁不释放——有界但非 FV_TIMEOUT 单值封顶）
 # （timeout -k 防无视 TERM 的休眠求解器无限持锁——KILL 路 rc=137：C 臂落工具错臂、Py 臂并入超时臂（不冒充验证结论），正常 TERM 路 rc=124 不变；
 #   flock -o 关子进程锁 fd 继承——孤儿求解器不再延锁）
 LOCK_FILE="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}/formal-verify.lock" # 后缀在括号外＝XDG/HOME 两分支同享；双缺→"/formal-verify.lock"→dirname 空 mkdir 必败→全 uid 一致 fail-open
