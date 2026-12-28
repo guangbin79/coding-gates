@@ -15,10 +15,6 @@
 
 import { appendFileSync, mkdirSync } from "node:fs"
 
-const capFifo = (c, max = 1024) => {
-  if (c.size > max) c.delete(c.keys().next().value)
-}
-
 export default {
   id: "silicon-guard",
   setup(ctx) {
@@ -34,10 +30,6 @@ export default {
       } catch {
         // logging is best-effort, never blocks gating
       }
-    };
-    const dbg = (line) => {
-      if (!debug) return;
-      logF(`[${new Date().toISOString()}] ${line}`);
     };
 
     const testHour = Number.parseInt(process.env.SILICON_GUARD_TEST_HOUR ?? "", 10);

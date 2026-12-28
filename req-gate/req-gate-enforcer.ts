@@ -90,7 +90,7 @@ export default {
       const isAbs = String(p).replace(/\\/g, "/").startsWith("/");
       const rd = RECORD_DIR.replace(/^\/+/, ""); // 与 fold 输出同形（无前导斜杠）
       return (
-        (isAbs && (n === rd || n.startsWith(rd + "/"))) ||
+        (isAbs && (n === rd || n.startsWith(`${rd}/`))) ||
         n === ".omo" || n.startsWith(".omo/") || n.includes("/.omo/") ||
         n === ".req-gate" || n.startsWith(".req-gate/") || n.includes("/.req-gate/")
       );

@@ -20,17 +20,26 @@ process.env.RESTART_NUDGE_WATCH_DIR = dir
 process.env.RESTART_NUDGE_DEBOUNCE_S = "0"
 process.env.RESTART_RESUME_RETRY_MS = "50" // ④ 场景重试间隔调小
 
+type PromptMsg = { sessionID: string; text: string }
+type FakeCtx = {
+  session: {
+    get: () => Promise<{ parentID: string | null }>
+    prompt: (p: PromptMsg) => Promise<unknown>
+  }
+  event: { subscribe: () => AsyncGenerator<unknown> }
+}
+
 const rosterPath = join(dir, "state", "opencode-restart-resume.json")
-const prompts: any[] = []
+const prompts: PromptMsg[] = []
 let pushEvent = () => {}
-const cleanups: any[] = []
+const cleanups: unknown[] = []
 const { default: plugin } = await import("./config-restart-nudge.ts")
 
 // fake ctx：prompt 可控首 N 次抛错（④）；event 流经 pushEvent 注入
 const mkCtx = (failFirst = 0) => ({
   session: {
     get: async () => ({ parentID: null }),
-    prompt: async (p: any) => {
+    prompt: async (p: PromptMsg) => {
       if (failFirst > 0) {
         failFirst--
         throw new Error("SessionBusyError(fake)")
@@ -45,7 +54,7 @@ const mkCtx = (failFirst = 0) => ({
     },
   },
 })
-const setupNew = (ctx: any) => cleanups.push(plugin.setup(ctx))
+const setupNew = (ctx: FakeCtx) => cleanups.push(plugin.setup(ctx))
 const readRoster = () => JSON.parse(readFileSync(rosterPath, "utf8"))
 
 // ① boot 恢复：预置名册（busy+resume+gone）→ 认领消费 → ts 升序注入、文案含关键词、名册 rename 消失

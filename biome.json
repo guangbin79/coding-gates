@@ -1,5 +1,5 @@
 {
   "formatter": { "enabled": false },
-  "linter": { "enabled": false },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "assist": { "enabled": true, "actions": { "source": { "organizeImports": "off" } } }
 }

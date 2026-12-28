@@ -2,9 +2,7 @@
 // 运行：bun batch-edit/batch-edit.test.ts（自建临时 workspace，不触真实文件）
 // Req: BEDIT1 门记录：<TMPDIR||/tmp>/opencode/req-gate/（ses_d68aa47f4ffeS3ZiZXcStUxGEf.md）
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, chmodSync, symlinkSync } from "node:fs"
-import { tmpdir } from "node:os"
 import { join, dirname } from "node:path"
-import assert from "node:assert"
 
 const HERE = dirname(new URL(import.meta.url).pathname)
 const ROOT = join(HERE, ".batch-edit-test-root")

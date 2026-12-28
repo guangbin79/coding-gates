@@ -98,7 +98,7 @@ const regFold = () => {
     const lines = readFileSync(REG_PATH, "utf8").split("\n");
     for (const l of lines) {
       if (!l.trim()) continue;
-      let r;
+      let r: { op?: string; path?: string };
       try { r = JSON.parse(l); } catch { continue; }
       if (r && (r.op === "create" || r.op === "tombstone") && typeof r.path === "string") out.set(r.path, r);
     }
@@ -151,7 +151,7 @@ const remove = async (input) => {
   const dir = input?.directory ? resolve(String(input.directory)) : "";
   if (!dir) throw opErr("remove 缺 directory");
   const row = regFold().get(dir);
-  if (!row || row.op !== "create")
+  if (row?.op !== "create")
     throw opErr(`remove 拒绝——${dir} 非本 strategy 登记树（无 create 记录）；bash/agora 手建树走 git worktree remove 或 janitor 代清`); // F4：非自有拒绝，无 git 回退
   if (!row.root || !wtNameOk(basename(dir)) || resolve(dirname(dir)) !== resolve(dirname(row.root)))
     throw opErr(`remove 拒绝——${dir} 登记行防伪不过（basename/父目录与 root 不符）`); // 终闸 B6：册污染行不得驱动强删（sweep 同款防伪）

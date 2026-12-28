@@ -116,7 +116,7 @@ export default {
     const registerWorktree = async (sid, cmd) => {
       try {
         const path = worktreePathFromAdd(cmd);
-        if (!path || !path.startsWith("../") || !wtNameOk(path.slice(3))) return;
+        if (!path?.startsWith("../") || !wtNameOk(path.slice(3))) return;
         const dir = await dirOf(sid);
         if (!dir) return;
         const root = await gitQuiet(["-C", dir, "rev-parse", "--show-toplevel"]);
@@ -149,8 +149,8 @@ export default {
         const repo = basename(root.trim());
         for (const p of paths) {
           const base = (p.startsWith("/") ? resolve(p) : "").slice(parent.length + 1);
-          if (!base.startsWith(repo + "__wt-") || !wtNameOk(base)) continue;
-          registerWt(sid, root.trim(), parent + "/" + base, "wt-new");
+          if (!base.startsWith(`${repo}__wt-`) || !wtNameOk(base)) continue;
+          registerWt(sid, root.trim(), `${parent}/${base}`, "wt-new");
         }
       } catch (e) {
         logF(`[${new Date().toISOString()}] janitor wt-new register error sid=${sid}: ${e?.message}`);
@@ -160,7 +160,7 @@ export default {
     const evaluateClean = async (id) => {
       try {
         const wts = wtBySid.get(id);
-        if (!wts || !wts.size) return;
+        if (!wts?.size) return;
         const nudges = [];
         for (const [absp, meta] of [...wts.entries()]) {
           if (!existsSync(absp)) {
@@ -250,7 +250,7 @@ export default {
       // 独立段 throw（主 try 的 fail-open catch 会吞 throw——v2.5 版 block 正是被 tool!==
       // bash 早退吞成 no-op，ag-6b2b90ff 实证）；其余 execute 调用零触碰
       if (tool0 === "execute" && String(event?.input?.code ?? "").includes("worktree_create")) {
-        let names = [];
+        const names = [];
         const encNames = []; // 编码名 accept 集（v2.9）：留痕＋不登记内存册，jsonl 由 strategy 侧另录
         let wblock = "";
         try {

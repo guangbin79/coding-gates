@@ -226,7 +226,7 @@ export default {
         await ctx.session.switchAgent({ sessionID: id, agent: "build" });
         await ctx.session.prompt({
           sessionID: id,
-          text: reviewPrompt(scopes && scopes.length ? scopes : ["workspace (scope auto-detect)"]),
+          text: reviewPrompt(scopes?.length ? scopes : ["workspace (scope auto-detect)"]),
         });
         return true;
       } catch (e) {
@@ -245,7 +245,7 @@ export default {
       const out = await gitQuiet(["-C", d, "rev-parse", "--show-toplevel"]);
       if (out === null) return ""; // 非仓路径：rev-parse 退出 128
       const root = out.trim();
-      if (!(root && root.startsWith("/"))) return "";
+      if (!(root?.startsWith("/"))) return "";
       repoRootCache.set(d, root);
       capFifo(repoRootCache, 256); // T5⑦ 上限 256
       return root;
@@ -421,7 +421,7 @@ export default {
       } catch (e) {
         // init 时 dbgDirs 尚无槽位，logErr(undefined) 命中空目录守卫是保证 no-op——崩溃必须落会话无关回退目录；
         // homedir() 跨平台且无 $HOME 环境时也有兜底；logErr 自行补 /.review-loop/
-        logErr(homedir(), `ensureHooks crashed: ${e && e.message ? e.message : e}`); // 任何异常不得传出
+        logErr(homedir(), `ensureHooks crashed: ${e?.message ? e.message : e}`); // 任何异常不得传出
       }
     };
 
@@ -647,7 +647,7 @@ export default {
         for (const root of debtRoots) {
           const c = readScopeClaim(root);
           if (
-            c && c.sessionID && c.sessionID !== id &&
+            c?.sessionID && c.sessionID !== id &&
             typeof c.claimed_at === "number" && Date.now() - c.claimed_at < SCOPE_CLAIM_TTL_MS
           ) {
             claimBlockers.push({ sid: c.sessionID, root, ageMs: Math.max(0, Date.now() - c.claimed_at) });
@@ -780,7 +780,7 @@ export default {
             if (prev) clearTimeout(prev);
             const t = setTimeout(() => {
               idleTimers.delete(id);
-              evaluateIdle(id).catch((e) => logErr(dbgDirs.get(id), `deferred eval crashed: ${e && e.message ? e.message : e}`));
+              evaluateIdle(id).catch((e) => logErr(dbgDirs.get(id), `deferred eval crashed: ${e?.message ? e.message : e}`));
             }, IDLE_MIN_MS);
             if (t && typeof t.unref === "function") t.unref(); // pending timer 不阻进程退出
             idleTimers.set(id, t);
@@ -789,7 +789,7 @@ export default {
           logErr(homedir(), `event loop ended unexpectedly; resubscribing in ${backoffMs}ms`);
         } catch (e) {
           if (controller.signal.aborted) return; // abort 引发的迭代器抛出＝净退出
-          logErr(homedir(), `event loop crashed: ${e && e.message ? e.message : e}; resubscribing in ${backoffMs}ms`);
+          logErr(homedir(), `event loop crashed: ${e?.message ? e.message : e}; resubscribing in ${backoffMs}ms`);
         }
         await new Promise((r) => setTimeout(r, backoffMs));
         backoffMs = Math.min(backoffMs * 2, 30_000);

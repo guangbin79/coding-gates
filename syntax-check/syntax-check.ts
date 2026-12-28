@@ -37,7 +37,7 @@ function run(cmd, args, timeoutMs = 10000, cwd = undefined) { // cwd 第4参（�
   return new Promise<{ ok: boolean; code: number | string; out: string } | null>((resolveP) => {
     execFile(cmd, args, { timeout: timeoutMs, cwd }, (err, stdout, stderr) => {
       if (err && (err.killed || err.code === "ENOENT" || err.code === "EACCES" || err.code === "EPERM")) return resolveP(null) // 工具缺失/不可执行/超时皆 fail-open 静默，不冒充检查结论
-      resolveP({ ok: !err, code: err ? err.code : 0, out: `${stdout}${stderr}`.trim() || (err && err.message) || "" })
+      resolveP({ ok: !err, code: err ? err.code : 0, out: `${stdout}${stderr}`.trim() || (err?.message) || "" })
     })
   })
 }
@@ -97,7 +97,7 @@ function ccArgs(toks, self) {
   for (let i = 1; i < toks.length; i++) {
     const t = toks[i]
     if (t === "-o") { i++; continue }
-    if (t === "-c" || t === self || t.endsWith("/" + stem)) continue
+    if (t === "-c" || t === self || t.endsWith(`/${stem}`)) continue
     if (!CC_KEEP.test(t)) continue
     out.push(t)
     if ((t === "-I" || t === "-isystem" || t === "-include" || t === "-D") && toks[i + 1] && !toks[i + 1].startsWith("-")) out.push(toks[++i]) // 两段式 -I/-isystem/-include/-D 值（-D FOO 剥值即 gcc 吞后随 flag 当宏名→干净文件假 FAIL，评审环 R1-B3）
@@ -118,7 +118,7 @@ function loadCcdb(path) {
       .map((e) => {
         const toks = Array.isArray(e.arguments) ? e.arguments.map(String) : (String(e.command).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((t) => t.replace(/^["']|["']$/g, ""))
         const raw = resolve(String(e.directory || base), e.file)
-        let real
+        let real: string
         try { real = realpathSync(raw) } catch { real = raw }
         const lead = toks[0] && !toks[0].includes("/") && CC_LEAD.test(toks[0]) ? toks[0] : ""
         return { real, cc: lead, args: ccArgs(toks, raw) }
@@ -142,7 +142,7 @@ async function cCheck(file, cmds) {
   let args = ["-fsyntax-only", file]
   const ccdb = findCcdb(dirname(file))
   if (ccdb) {
-    let real
+    let real: string
     try { real = realpathSync(file) } catch { real = resolve(file) }
     const { ents } = loadCcdb(ccdb)
     const self = ents.find((e) => e.real === real)
@@ -176,7 +176,7 @@ function nearConf(dir, name) { // 向上逐级找同名配置，返回配置所�
 
 async function projCheck(file) {
   const parts = []
-  let real
+  let real: string
   try { real = realpathSync(file) } catch { real = resolve(file) }
   const tsDir = nearConf(dirname(real), "tsconfig.json")
   if (tsDir) {

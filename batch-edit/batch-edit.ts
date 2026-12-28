@@ -171,7 +171,7 @@ export default {
           for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: file not found`)
           continue
         }
-        let content
+        let content: string
         try {
           content = readFileSync(abs, "utf8")
         } catch (e) {
@@ -281,12 +281,12 @@ export default {
             files,
           }
           const stateDir =
-            process.env.XDG_STATE_HOME && process.env.XDG_STATE_HOME.startsWith("/")
+            process.env.XDG_STATE_HOME?.startsWith("/")
               ? process.env.XDG_STATE_HOME
               : join(homedir(), ".local/state")
           const d = join(stateDir, "opencode", "batch-edit")
           mkdirSync(d, { recursive: true })
-          appendFileSync(join(d, "log.jsonl"), JSON.stringify(row) + "\n")
+          appendFileSync(join(d, "log.jsonl"), `${JSON.stringify(row)}\n`)
         } catch {
           // 观测失败绝不影响工具调用（fail-open，兄弟插件同款纪律）
         }

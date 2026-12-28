@@ -70,7 +70,7 @@ const strategyPresent = () => existsSync(STRATEGY_TS);
 // worktree add 命令 → 路径 token（跳过旗标及旗标值）；无路径返回 ""
 const worktreePathFromAdd = (t) => {
   const toks = t.trim().split(/\s+/);
-  const ai = toks.findIndex((x) => x === "add");
+  const ai = toks.indexOf("add");
   if (ai === -1) return "";
   for (let i = ai + 1; i < toks.length; i++) {
     const x = toks[i];
@@ -88,9 +88,10 @@ const worktreePathFromAdd = (t) => {
 // 缺 name（无实参＝工具生成名必非公式，确定违规）；纯提及（无调用点）同按 none 拦（fail-close）
 const wtCreateNamesOf = (code) => {
   const text = String(code ?? "");
-  const out = [];
+  const out: string[] = [];
   const re = /worktree_create\s*\(/g;
-  for (let m; (m = re.exec(text)); ) {
+  // biome-ignore lint/suspicious/noAssignInExpressions: regex exec 迭代惯用法（终止条件即取值）
+  for (let m: RegExpExecArray | null; (m = re.exec(text)); ) {
     const nxt = text.indexOf("worktree_create", re.lastIndex);
     // 窗口两向均封顶 240：后文再有提及时不无限延伸，防无关 name 字面量误归本调用点
     const seg = text.slice(re.lastIndex, Math.min(nxt === -1 ? text.length : nxt, re.lastIndex + 240));
@@ -144,7 +145,7 @@ const checkFrag = (frag) => {
     // 普通 push。src 为空（删远端主干）同拦；HEAD:master 亦拦（无法静态判定当前分支，
     // 教学改普通形态）。远端特性分支的删除/推送不受影响
     const toks = t.split(/\s+/);
-    const pi = toks.findIndex((x) => x === "push");
+    const pi = toks.indexOf("push");
     let toPrimary = false;
     for (let i = pi + 1; i < toks.length; i++) {
       const x = toks[i];
@@ -210,10 +211,11 @@ const wtRegisterPathsOf = (res) => {
   if (typeof r.output === "string") texts.push(r.output); // 形状①：output 串
   if (r.metadata && typeof r.metadata === "object" && typeof r.metadata.output === "string") texts.push(r.metadata.output); // 形状②
   if (Array.isArray(r.content)) for (const c of r.content) if (c?.type === "text" && typeof c.text === "string") texts.push(c.text); // 形状③ 文本块
-  const out = [];
+  const out: string[] = [];
   for (const t of texts) {
     const re = /^WT-REGISTER:(.+)$/gm; // 行锚：父目录含空白也不截断
-    for (let m; (m = re.exec(t)); ) out.push(m[1].trim());
+    // biome-ignore lint/suspicious/noAssignInExpressions: regex exec 迭代惯用法（终止条件即取值）
+    for (let m: RegExpExecArray | null; (m = re.exec(t)); ) out.push(m[1].trim());
   }
   return out;
 };
@@ -238,7 +240,7 @@ const regLiveRows = () => {
   try {
     for (const l of readFileSync(REG_PATH, "utf8").split("\n")) {
       if (!l.trim()) continue;
-      let r;
+      let r: { op?: string; path?: string; root?: string; ts?: number };
       try { r = JSON.parse(l); } catch { continue; } // 撕裂尾行/坏行跳过（容忍契约）
       // 字段类型防伪（终闸 B6）：create 行 root/ts 类型不对即弃行——坏行 TypeError 瘫痪整轮 sweep／NaN 比较绕过龄宽限
       if (r && (r.op === "tombstone" || (r.op === "create" && typeof r.root === "string" && typeof r.ts === "number")) && typeof r.path === "string") out.set(r.path, r);
@@ -302,7 +304,7 @@ export { sweepRegistry };
 // git add 冲突标记咽喉闸：add 是入库咽喉，化石标记（<{7}/>{7} 起行）在此拦，孤立
 // ======= 是 setext/RST 分隔线放行；判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41
 const CONFLICT_LINE = /^<{7}( |$)|^>{7}( |$)/;
-const denyAdd = (p, hits) => `[git-guard] git add 拦截：${p} 第 ${hits.slice(0, 5).join(",")}${hits.length > 5 ? " +" + (hits.length - 5) : ""} 行含化石冲突标记（<<<<<<< / >>>>>>>）。解法：两侧条目取并集后清除全部标记行再入库（判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41）。${KILL}`;
+const denyAdd = (p, hits) => `[git-guard] git add 拦截：${p} 第 ${hits.slice(0, 5).join(",")}${hits.length > 5 ? ` +${hits.length - 5}` : ""} 行含化石冲突标记（<<<<<<< / >>>>>>>）。解法：两侧条目取并集后清除全部标记行再入库（判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41）。${KILL}`;
 const markerHits = (abs) => {
   try {
     if (statSync(abs).size > 8_388_608) return []; // shortcut: >8MB 不整读防宿主 OOM，升级条件：大文件带标记漏拦事故

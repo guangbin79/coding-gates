@@ -7,7 +7,7 @@
 // ~/.opencodereview/review.lock：holder 子进程 flock -x＋stdin 持有（bun 1.3.14 无原生
 // flock，实证固化），stdout 握手确认取得，父亡管道闭→holder 退→锁自释放，锁失败 fail-open。
 // no-op：ocr_review 工具名消失（评审器更换）；绕过面：非工具路径直调 ocr CLI 不经本闸。OCR_QUEUE_HEARTBEAT_MS 调心跳（默认 30s）；OCR_QUEUE_DEBUG=1 留痕 .ocr-queue-gate.log。
-import { spawn } from "node:child_process"
+import { spawn, type ChildProcess } from "node:child_process"
 import { appendFileSync, closeSync, mkdirSync, openSync, rmSync, utimesSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -21,7 +21,7 @@ const dbg = (cwd, line) => {
 // 管道随父亡自动闭→holder 退→锁自释放（util-linux 2.39.3 实弹）；detached+组杀清尽 sh/cat。
 const acquire = () => new Promise((res) => {
   try { mkdirSync(join(homedir(), ".opencodereview"), { recursive: true }) } catch {}
-  let child, settled = false, dead = false
+  let child: ChildProcess, settled = false, dead = false
   const done = (v) => { if (!settled) { settled = true; res(v) } }
   try { child = spawn("flock", ["-x", LOCK, "-c", "echo LOCKED; cat > /dev/null"], { stdio: ["pipe", "pipe", "ignore"], detached: true }) }
   catch { return done(null) }
