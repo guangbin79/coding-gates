@@ -25,6 +25,7 @@ cd coding-gates
 ./install.sh ocr-lint-rules  # deploys 1 symlink (global ocr review rules)
 ./install.sh formal-verify  # deploys 2 symlinks (skill + formal-verify CLI)
 ./install.sh ts-guard       # deploys a pre-commit hook into this repo (bun run check gate)
+./install.sh policy-inject  # deploys 2 symlinks (session-start policy plugin + policy text)
 ```
 
 No args or a bad arg prints usage and exits non-zero. A target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」 and exit 1 — your existing tooling is never clobbered; in-repo or missing targets are (re-)linked idempotently; restart opencode (or reload plugins) after installing.
@@ -76,6 +77,8 @@ Internal mechanics of every component — critic protocol, review-loop anchor co
 | ocr-lint-rules | `~/.opencodereview/rule.json` | `ocr-lint-rules/rule.json` |
 | batch-edit | `~/.config/opencode/plugins/batch-edit.ts` | `batch-edit/batch-edit.ts` |
 | config-restart-nudge | `~/.config/opencode/plugins/config-restart-nudge.ts` | `config-restart-nudge/config-restart-nudge.ts` |
+| policy-inject | `~/.config/opencode/plugins/policy-inject.ts` | `policy-inject/policy-inject.ts` |
+| policy-inject | `~/.config/opencode/plugins/policy-inject/policy.md` | `policy-inject/policy.md` |
 
 ## Verification
 

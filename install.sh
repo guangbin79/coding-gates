@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — coding-gates 开发闸安装器（19 目标）：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify | ts-guard
+# install.sh — coding-gates 开发闸安装器（20 目标）：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify | ts-guard | policy-inject
 # 各目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin；ocr-lint-rules 另部署评审规则进 ~/.opencodereview。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify | ts-guard" >&2
+    echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify | ts-guard | policy-inject" >&2
     exit 1
 }
 
@@ -361,6 +361,13 @@ ts-guard)
         [ -x "$hooksdir/pre-commit" ] || echo "提示：$REPO/ts-guard/pre-commit 缺可执行位——git find_hook 按缺席静默跳过，闸无声 no-op（chmod +x 源文件后重跑）" >&2 || true # 行内理由：link 只建链，生效执行位随仓内源文件，显式探测防静默 no-op（probe() 拒非可执行占位同款纪律）；|| true 保 hint 不改退出码
         echo "提示：ts-guard pre-commit 已部署（$hooksdir/pre-commit → 本仓组件；缺件 fail-open，bun run check 失败阻塞 commit）" >&2 || true                        # 行内理由：stderr 写失败（2>&-）不改安装器退出码（deps_hint 同款守卫）
     fi
+    ;;
+policy-inject)
+    # 插件链 $PLUGINS 根；policy.md 链 $PLUGINS/policy-inject/（部署面同名稳定策略位，link() 守卫
+    # 纪律同款：异源拒绝覆盖）。运行时插件读仓内 realpath 兄弟 policy.md（读时读证——编辑仓文件
+    # 免重装即时生效，ocr-lint-rules 同款纪律）；kill switch POLICY_INJECT_OFF=1。
+    link "$PLUGINS/policy-inject.ts" "$REPO/policy-inject/policy-inject.ts"
+    link "$PLUGINS/policy-inject/policy.md" "$REPO/policy-inject/policy.md"
     ;;
 *) usage ;;
 esac

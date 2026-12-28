@@ -74,3 +74,12 @@ The layer/adjudicator table lives in the README. This page records the C/C++ noi
 - **Fail-open**: lock failure runs unserialized.
 - **`zz-` prefix rationale**: opencode runs plugin `tool.transform` callbacks in filename order, replaying them on every registry rebuild (verified on 2.6.3); the wrapper must run after the upstream `open-code-review.ts` registers `ocr_review` — a bare `ocr-queue-gate.ts` sorts before it and would silently no-op.
 - **Compat baseline**: `./install.sh ocr-queue-gate` records an install-time baseline under `~/.config/opencode/plugins/open-code-review/.compat` (ocr CLI / opencode / upstream plugin real path) and prints a non-blocking `ocr version` notice.
+
+## policy-inject
+
+`policy-inject/policy-inject.ts` — a session-start injection plugin (`./install.sh policy-inject`, target #20): on each session's context build it injects the global soft policy from `policy-inject/policy.md` into `event.system` once per session, prefixed `[policy] ` — carrying the AGENTS.md "retrieval strategy" sentence (structured/AST-first code search, run tests after rewrites, toolchain truth source in `docs/agents/knowledge/modules/toolchain.md`) as a repo-owned radiation surface. Follows the memory plugin's stable-line `session.hook("context")` precedent (minimal single-hook surface) and review-loop-trigger's artifact self-location (`realpathSync` of the plugin file — symlink deployment resolves into the repo, so the policy text always travels with the repo).
+
+- **Read-at-inject**: `policy.md` is read on every injection, so editing the repo file takes effect immediately, no reinstall (ocr-lint-rules discipline); the installer additionally chains it to `~/.config/opencode/plugins/policy-inject/policy.md` as the stable deployment face.
+- **Fail-open**: payload drift (no `system`, missing `sessionID`), read failures and an empty policy file are silently skipped — the server is never taken down; an unknown ctx shape (no `session.hook`) registers nothing.
+- **Kill switch**: `POLICY_INJECT_OFF=1` → zero hooks registered (sibling-plugin exemption discipline).
+- **Verification**: `bash tests/policy-inject-selftest.sh` (verbatim policy file, inject semantics, kill switch, read-at-inject drift, symlink deployment form).

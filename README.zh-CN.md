@@ -24,6 +24,7 @@ cd coding-gates
 ./install.sh syntax-check  # 部署 1 个 symlink
 ./install.sh ocr-lint-rules  # 部署 1 个 symlink（ocr 全局评审规则）
 ./install.sh ts-guard       # 部署 pre-commit 钩子进本仓（bun run check 门）
+./install.sh policy-inject  # 部署 2 个 symlink（会话启动策略插件＋策略正文）
 ```
 
 无参/错参打印 usage 退出非零。目标已存在且 `readlink -f` 后不指向本仓时，打印「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」并退出 1——绝不覆盖你已有的工具；指向本仓或不存在的目标则幂等建链；装完重启 opencode（或重载插件）生效。
@@ -71,6 +72,8 @@ cd coding-gates
 | ocr-lint-rules | `~/.opencodereview/rule.json` | `ocr-lint-rules/rule.json` |
 | batch-edit | `~/.config/opencode/plugins/batch-edit.ts` | `batch-edit/batch-edit.ts` |
 | config-restart-nudge | `~/.config/opencode/plugins/config-restart-nudge.ts` | `config-restart-nudge/config-restart-nudge.ts` |
+| policy-inject | `~/.config/opencode/plugins/policy-inject.ts` | `policy-inject/policy-inject.ts` |
+| policy-inject | `~/.config/opencode/plugins/policy-inject/policy.md` | `policy-inject/policy.md` |
 
 ## 验收
 
