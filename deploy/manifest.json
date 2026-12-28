@@ -31,6 +31,7 @@
   ],
   "repo_components": [
     {"component": "wt-new", "path": "bin/wt-new", "status": "deployed", "note": "install.sh 目标；已部署 ~/.local/bin/wt-new"},
+    {"component": "agents-md-lint", "path": "agents-md-guard/agents-md-lint", "status": "deployed", "note": "install.sh agents-md-guard 目标部署 ~/.local/bin（2026-12-28 自 dotfiles bin/ 迁入；agents-md-guard 闸运行时依赖）"},
     {"component": "upgrade-regression", "path": "tests/upgrade-regression.sh", "status": "deployed", "note": "聚合回归：glob 跑 tests/*-selftest.sh，全绿写哨兵指纹"},
     {"component": "gy-worktree-strategy", "path": "gy-worktree-strategy/gy-worktree-strategy.ts", "status": "deployed", "note": "已挂载 plugins 面（symlink）"},
     {"component": "upgrade-sentinel", "path": "upgrade-sentinel/upgrade-sentinel.ts", "status": "pending", "note": "已挂载 plugins 面（symlink）但不在 install.sh 16 目标清单（收编待办）"}

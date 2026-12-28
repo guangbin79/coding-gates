@@ -1,0 +1,86 @@
+#!/bin/sh
+# agents-md-lint v2 - AGENTS.md meta-rule gate: byte caps + wide 详细 pointer form/target/coverage + self-description consistency.
+# Gates: file <= MAXB (12KB); top-level bullets <= MAXBULLET; every "> ...详细: `~path`" line
+#        (wide match) well-formed with existing target; pointers >= sections; each section's
+#        first non-blank line is a pointer; lines naming agents-md-lint state caps matching constants.
+# Known edges: any "> " line containing 详细: counts as a pointer (fail-closed);
+#        on lines with two 详细: segments, sed greedily validates only the last path.
+# Target resolution priority: explicit arg > <git-root>/.agent/AGENTS.global.md
+#        (git rev-parse --show-toplevel, so worktrees/subdirs hit their own root)
+#        > $HOME/.dotfiles/.agent/AGENTS.global.md convenience default.
+set -u
+MAXB=12288
+MAXBULLET=200
+if [ "$#" -gt 0 ]; then
+  F=$1
+else
+  F=$HOME/.dotfiles/.agent/AGENTS.global.md
+  root=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$root/.agent/AGENTS.global.md" ] && F=$root/.agent/AGENTS.global.md
+fi
+if [ ! -f "$F" ]; then echo "agents-md-lint: FAIL file not found: $F"; exit 1; fi
+fail=0
+
+size=$(wc -c < "$F" | tr -d ' ')
+if [ "$size" -gt "$MAXB" ]; then echo "agents-md-lint: FAIL file ${size}B > ${MAXB}B"; fail=1
+else echo "agents-md-lint: OK file ${size}B <= ${MAXB}B"; fi
+
+bad=$(LC_ALL=C awk -v cap="$MAXBULLET" '/^- /{ if (length($0) > cap) printf "  line %d: %d bytes\n", NR, length($0) }' "$F")
+if [ -n "$bad" ]; then echo "agents-md-lint: FAIL bullet(s) over ${MAXBULLET}B:"; echo "$bad"; fail=1
+else echo "agents-md-lint: OK bullets all <= ${MAXBULLET}B"; fi
+
+tmp=$(mktemp) || { echo "agents-md-lint: FAIL mktemp"; exit 1; }
+tmp2=$(mktemp) || { echo "agents-md-lint: FAIL mktemp"; rm -f "$tmp"; exit 1; }
+trap 'rm -f "$tmp" "$tmp2"' EXIT
+grep '^> .*详细:' -- "$F" > "$tmp" || true
+while IFS= read -r line; do
+  path=$(printf '%s\n' "$line" | sed -n 's/^> .*详细: `\(~[^`]*\)`$/\1/p')
+  if [ -z "$path" ]; then echo "agents-md-lint: FAIL pointer form: $line"; fail=1; continue; fi
+  target="$HOME${path#\~}"
+  if [ ! -f "$target" ]; then echo "agents-md-lint: FAIL pointer target missing: $path"; fail=1; fi
+done < "$tmp"
+
+sec=$(grep -c '^## ' -- "$F" | tr -d ' ')
+ptr=$(grep -c '^> .*详细:' -- "$F" | tr -d ' ')
+if [ "$ptr" -lt "$sec" ]; then echo "agents-md-lint: FAIL pointers($ptr) < sections($sec); each ## section needs >= 1"; fail=1
+else echo "agents-md-lint: OK 宽指针校验 $sec sections / $ptr pointers (>=)"; fi
+
+secbad=$(awk '/^## /{want=1; next} want && /^[[:space:]]*$/{next} want { if ($0 !~ /^> .*详细: /) printf " section after line %d lacks pointer\n", NR; want=0 }' "$F")
+if [ -n "$secbad" ]; then echo "agents-md-lint: FAIL:$secbad"; fail=1; fi
+
+# self-description consistency: any line naming agents-md-lint must state both caps.
+grep 'agents-md-lint' -- "$F" > "$tmp2" || true
+selfok=1
+while IFS= read -r line; do
+  b=$(printf '%s\n' "$line" | sed -n 's/.*≤\([0-9]\{1,\}\) 字节.*/\1/p')
+  f=$(printf '%s\n' "$line" | sed -n 's/.*（\([0-9]\{1,\}\)B）.*/\1/p')
+  if [ -z "$b" ] || [ -z "$f" ] || [ "$b" -ne "$MAXBULLET" ] || [ "$f" -ne "$MAXB" ]; then
+    echo "agents-md-lint: FAIL 自述一致性 (want ${MAXBULLET}/${MAXB}B, got '${b:-?}/${f:-?}B'): $line"; fail=1; selfok=0
+  fi
+done < "$tmp2"
+if [ "$selfok" -eq 1 ]; then echo "agents-md-lint: OK 自述一致性"; fi
+
+# count-consistency: registry modules' self-described "N 条" and index-row "N 条" vs actual ^### count.
+# shortcut: registry is one path:section per module — add entries as countable modules grow, no autodiscovery.
+COUNT_REGISTRY="docs/agents/knowledge/modules/principles.md:Decisions"
+croot=$(dirname "$(dirname "$F")")
+cok=1
+for e in $COUNT_REGISTRY; do
+  m="$croot/${e%%:*}"
+  [ -f "$m" ] || continue
+  h="## ${e#*:}"
+  act=$(awk -v h="$h" '$0==h{on=1;next} /^## /{on=0} on&&/^### /{n++} END{print n+0}' "$m")
+  for n in $(awk -v h="$h" '$0==h{exit} { if (match($0,/[0-9][0-9]* 条/)) { t=substr($0,RSTART,RLENGTH); sub(/ 条$/,"",t); print t } }' "$m" | sort -u); do
+    [ "$n" = "$act" ] || { echo "agents-md-lint: FAIL 计数一致性: ${e%%:*} 自述 $n 条 != ${e#*:} 实际 $act 条"; fail=1; cok=0; }
+  done
+  idx="$croot/docs/agents/knowledge/knowledge-index.md"
+  if [ -f "$idx" ]; then
+    mod=$(basename "${e%%:*}" .md)
+    for n in $(grep -- "$mod" "$idx" | grep -o '[0-9][0-9]* 条' | grep -o '[0-9][0-9]*' | sort -u); do
+      [ "$n" = "$act" ] || { echo "agents-md-lint: FAIL 计数一致性: index 行 $mod $n 条 != 实际 $act 条"; fail=1; cok=0; }
+    done
+  fi
+done
+[ "$cok" -eq 1 ] && echo "agents-md-lint: OK 计数一致性"
+
+echo "agents-md-lint: checked $F"
+exit $fail

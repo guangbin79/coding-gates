@@ -300,6 +300,7 @@ settle-auto)
     ;;
 agents-md-guard)
     link "$PLUGINS/agents-md-guard.ts" "$REPO/agents-md-guard/agents-md-guard.ts"
+    link "$BIN/agents-md-lint" "$REPO/agents-md-guard/agents-md-lint" # 闸运行时依赖：AGENTS_MD_LINT_CMD 默认命令（2026-12-28 自 dotfiles bin/ 迁入，工具依赖统一本仓部署）
     ;;
 silicon-guard)
     link "$PLUGINS/silicon-guard.ts" "$REPO/silicon-guard/silicon-guard.ts"
