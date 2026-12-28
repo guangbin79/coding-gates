@@ -30,6 +30,11 @@
 - 裁定行整行锚定防回显注入：trace/诊断回显恒带 file:line 前缀非独占整行，独占整行裁定只有工具自己打；FAIL 判定前置，两裁定并存按 FAIL fail-closed。
 - unwinding 判据用属性类别段而非子串（评审环 C 册 critical）：esbmc 属性 ID 形如 `<name>.<class>.<n>`，取 Results 段 `<class>` 判是否全 unwinding——被验文件经 assert 消息回显可伪造「unwinding assertion」子串把真反例降级成未完成；类别段判据下回显注入只能增行不能删真行：非 unwinding 类别在场或 Results 解析扑空均 FAIL fail-closed。
 
+## 总开关 FV_DISABLE（诚实 SKIP，ag-6b31a6ee）
+- 用途＝急停与机器策略面：`FV_DISABLE=1`（严格字面比对，未设/其他值零影响）时全部传入文件输出 `SKIP: <file> — 形式化验证总开关关闭（FV_DISABLE=1）`、rc=0；参数检查（无参数 rc=64）之后、资源闸探测/串行锁/工具探测之前退出——关闭态零排队零探测。
+- 诚实 SKIP 非静默降级：判定行注明开关名 FV_DISABLE＝证据可见可挑战（grep 可追溯是谁关的）；静默无闸是 2026-12-26~28 治理链封杀的死类，严禁改成无输出直通。
+- 矩阵条件行交互：评审环矩阵照常逐行执行，每行拿到的是带开关原因的 SKIP（非 PASS）——关闭态下矩阵不空转也不产生假绿；重开开关重跑即恢复真判定。
+
 ## 入口语义与坑
 - C/C++：`main` 用具体参数调用＝只验具体执行路径；入参用未初始化局部变量传入＝验所有输入（单函数验证构造一层驱动 main）。
 - `input()` 爆炸坑：esbmc Py 前端对 `input()` 等非确定入口无 unwind 上限时循环展开爆炸（解析不收敛直至超时）→落 SKIP＝未完成；对策＝手工 `esbmc <f> --unwind <n>` 收界（实证 --unwind 10 出真判定）或重构避开 input()。`nondet_list()` 原语可用（构造非确定列表输入）。

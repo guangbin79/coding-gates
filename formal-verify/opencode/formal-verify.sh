@@ -36,6 +36,7 @@
 #   FAIL 附尾 25 行（反例输入在 error 行内）。两臂 PASS 措辞按臂区分，不得混用。
 # 退出码：0=全 PASS/SKIP；1=存在 FAIL；64=无参数。
 # FAIL 落盘：凡 FAIL 判定完整输出写 <cwd>/.review-loop/formal-verify-<basename>-<epoch秒>.log（判定输出附「完整输出: <path>」；落盘失败 fail-open 仅 stderr 一行；PASS/SKIP 零写入）。
+# 总开关：FV_DISABLE=1（严格字面比对）→全部传入文件带原因 SKIP、rc=0（急停/机器策略面；诚实 SKIP——判定行注明开关名可 grep 追溯，非静默降级）。
 # 用法：formal-verify.sh <file> [file...]；FV_TIMEOUT 封顶单文件秒数，缺省 120。
 set -u
 
@@ -50,6 +51,20 @@ case "$FV_XH_AS_MB" in *[!0-9]*|'') FV_XH_AS_MB=4096 ;; esac
 FAILED_ANY=0
 
 note() { printf '%s\n' "$*"; }
+
+if [ $# -eq 0 ]; then # 参数检查置于总开关与资源闸探测之前：无参数 rc=64 语义保持，且不做任何闸探测
+  note "usage: formal-verify.sh <file> [file...]" >&2
+  note "路由: .c/.cpp/.cc/.cxx→ESBMC、.py→esbmc Py 前端＋CrossHair 双臂、bash/TS→SKIP；FV_TIMEOUT 缺省 120s" >&2
+  note "退出码: 0=全 PASS/SKIP、1=存在 FAIL、64=无参数" >&2
+  exit 64
+fi
+
+if [ "${FV_DISABLE-}" = "1" ]; then # 总开关急停（严格字面比对）：全部传入文件带原因 SKIP、rc=0；位于资源闸探测/串行锁/工具探测之前＝关闭态零排队零探测
+  for f in "$@"; do
+    note "SKIP: $f — 形式化验证总开关关闭（FV_DISABLE=1）"
+  done
+  exit 0
+fi
 
 if command -v prlimit >/dev/null 2>&1; then # 资源闸前缀（flock 只能 exec 真二进制→闸做成命令前缀而非函数）：prlimit 缺失＝空前缀裸跑留痕不 brick（沙箱/极简 PATH 面）
   FV_ESBMC_CAP=(prlimit --as=$((10#$FV_ESBMC_AS_MB * 1024 * 1024))) # 10# 十进制归一：剥前导零防八进制误判/算术错致 cap 数组静默空＝裸跑（家法先例 bin/ocr-queued 2dcf87c）
@@ -207,13 +222,6 @@ verify_one() {
       ;;
   esac
 }
-
-if [ $# -eq 0 ]; then
-  note "usage: formal-verify.sh <file> [file...]" >&2
-  note "路由: .c/.cpp/.cc/.cxx→ESBMC、.py→esbmc Py 前端＋CrossHair 双臂、bash/TS→SKIP；FV_TIMEOUT 缺省 120s" >&2
-  note "退出码: 0=全 PASS/SKIP、1=存在 FAIL、64=无参数" >&2
-  exit 64
-fi
 
 for f in "$@"; do
   if [ ! -f "$f" ]; then
