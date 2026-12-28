@@ -182,8 +182,9 @@ async function projCheck(file) {
   if (tsDir) {
     const r = await run("tsc", ["--noEmit", "-p", tsDir], 30000, tsDir)
     if (r) {
+      if (!existsSync(file)) { seenViol.delete(violKey(file, "tsc")); return parts } // 写后即删竞态（多 agent 并发）：spawn 后对象已删＝无可裁对象，静默复位（py wrapper FileNotFoundError→0 同语义）
       const hits = r.out.split("\n").filter((l) => {
-        const m = /^([^(\s]+)\(\d+,\d+\):/.exec(l)
+        const m = /^(.+)\((\d+),(\d+)\):\s*error/.exec(l) // 贪心 token：容忍路径空白/括号（非贪 [^(\s]+ 会在空格截断吞真错——R1-B1）
         return !!m && resolve(tsDir, m[1]) === real
       })
       if (!hits.length) seenViol.delete(violKey(file, "tsc")) // 零命中（含 rc≠0）＝本轮无违规：复位＋静默，不落整输出兜底
@@ -193,7 +194,10 @@ async function projCheck(file) {
   const biDir = nearConf(dirname(real), "biome.json")
   if (biDir) {
     const r = await run("biome", ["check", file], 15000, biDir)
-    if (r && !r.ok) { const v = dedupReport(file, "biome", "biome", r.out, /\S/); if (v) parts.push(v) }
+    if (r && !r.ok) {
+      if (!existsSync(file)) { seenViol.delete(violKey(file, "biome")); return parts } // 同上：竞态静默（真 biome 对缺失文件 rc=1 假 FAIL——R1-B2）
+      const v = dedupReport(file, "biome", "biome", r.out, /\S/); if (v) parts.push(v)
+    }
     else if (r) seenViol.delete(violKey(file, "biome"))
   }
   return parts
@@ -207,7 +211,10 @@ async function check(file) {
     // 去重臂（ag-131f66 B）：同指纹第二次起零后缀；干净退出即复位（指纹消失语义）；指纹行取 SC/EXE 码行（0.9 caret 格式 "SC2034 (warning)" ∪ gcc 格式 "[SC2034]"，URL 行 wiki/SC2034 不命中）
     if (r && !r.ok) { const v = dedupReport(file, "bash", "bash -n", r.out, /\S/); if (v) parts.push(v) } else if (r) seenViol.delete(violKey(file, "bash"))
     if (sc && !sc.ok) { const v = dedupReport(file, "shellcheck", "shellcheck", sc.out, /\[(?:SC|EXE)\d+\]|(?:SC|EXE)\d+ \(/); if (v) parts.push(v) } else if (sc) seenViol.delete(violKey(file, "shellcheck"))
-    if (sf && !sf.ok) { const v = dedupReport(file, "shfmt", "shfmt", sf.out, /^[+-]/); if (v) parts.push(/^[+-]/m.test(sf.out) ? `${v} | fix hint: shfmt -w -i 4 ${file}` : v) } // diff 形态（+/− 行在场）FAIL＋-w hint；工具错形态（parse 错等，shfmt 3.15 实测 rc=1 非 ≥2，按形态不按 rc 判）整输出单指纹零 hint（二钉非零即报）
+    if (sf && !sf.ok) { // existsSync 复查＝写后即删竞态静默（同 projCheck R1-B2 语义）
+      if (!existsSync(file)) seenViol.delete(violKey(file, "shfmt"))
+      else { const v = dedupReport(file, "shfmt", "shfmt", sf.out, /^[+-]/); if (v) parts.push(/^[+-]/m.test(sf.out) ? `${v} | fix hint: shfmt -w -i 4 ${file}` : v) } // diff 形态（+/− 行在场）FAIL＋-w hint；工具错形态（parse 错等，shfmt 3.15 实测 rc=1 非 ≥2，按形态不按 rc 判）整输出单指纹零 hint（二钉非零即报）
+    }
     else if (sf) seenViol.delete(violKey(file, "shfmt"))
   }
   if (/\.py$/i.test(file)) {

@@ -69,11 +69,12 @@ printf '#!/bin/sh\nif true; then\n\techo tabbed\nfi\n' > "$B/ugly.sh"
 printf 'if then fi\n'           > "$B/badfmt.sh"   # ⑮ 工具错形态夹具：真 shfmt parse 错（无 +/- 行→整输出单指纹零 hint）
 TSTREE="$SCRATCH/ts-tree"; mkdir -p "$TSTREE/src"
 for f in a-bad.mts b-bad.ts a-biome.ts c-biome.cts noerr.ts; do printf 'console.log(1)\n' > "$TSTREE/src/$f"; done
+mkdir -p "$TSTREE/src dir"; printf 'console.log(1)\n' > "$TSTREE/src dir/a-bad.mts"   # 空格路径夹具：tsc 行首 token 非贪 regex 会在空格截断吞真错（R1-B1 回归）
 printf '{}\n' > "$TSTREE/tsconfig.json"; printf '{}\n' > "$TSTREE/biome.json"   # 配置仅作发现与 cwd 依据（读安全），内容不构成执行入口
 FAKEBIN_TS="$SCRATCH/fakebin_ts"; mkdir -p "$FAKEBIN_TS"
-cat > "$FAKEBIN_TS/tsc" <<'EOF'   # 恒打印两行他文件 error 行 exit 2：「只裁被编文件行」＋rc≠0 零命中静默都靠它钉
+cat > "$FAKEBIN_TS/tsc" <<'EOF'   # 恒打印三行他文件/空格路径 error 行 exit 2：「只裁被编文件行」＋rc≠0 零命中静默＋空格路径不截断（R1-B1 回归）都靠它钉
 #!/usr/bin/env bash
-printf '%s\n' "src/a-bad.mts(1,1): error TS9001: TSERR-A" "src/b-bad.ts(1,1): error TS9002: TSERR-B"
+printf '%s\n' "src/a-bad.mts(1,1): error TS9001: TSERR-A" "src/b-bad.ts(1,1): error TS9002: TSERR-B" "src dir/a-bad.mts(1,3): error TS9003: TSERR-A3"
 exit 2
 EOF
 cat > "$FAKEBIN_TS/biome" <<'EOF'   # argv 含 a-biome.ts 才报错 exit 1，否则 exit 0
@@ -218,6 +219,10 @@ if (scenario === "resolve") {
   if (!(r2.out + r2.text).includes("TSERR-B")) die("b-bad.ts 未含 TSERR-B")
   if ((r2.out + r2.text).includes("TSERR-A")) die("b-bad.ts 串入 TSERR-A")
   if (!clean(await call(S + "a-bad.mts"))) die("tsc 同指纹第二次未去重")
+  const r4 = await call(process.env.SC_TSTREE + "/src dir/a-bad.mts")
+  if (!has(r4, "tsc FAIL")) die("tsc 空格路径 error 行未裁（regex 空白截断回归，R1-B1）")
+  if (!(r4.out + r4.text).includes("TSERR-A3")) die("tsc 空格路径行未命中（TSERR-A3 缺）")
+  if (!clean(await call(process.env.SC_TSTREE + "/src dir/a-bad.mts"))) die("tsc 空格路径同指纹第二次未去重")
   if (!clean(await call(S + "noerr.ts"))) die("tsc rc≠0 零命中未静默（不应落整输出兜底）")
   const r3 = await call(S + "a-biome.ts")
   if (!has(r3, "biome FAIL")) die("biome 工程臂未报 FAIL")
