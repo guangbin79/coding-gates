@@ -8,16 +8,25 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/settle-auto/settle-auto.ts"
-command -v bun >/dev/null 2>&1 || { echo "settle-auto-selftest: bun unavailable, abort"; exit 127; }
+command -v bun >/dev/null 2>&1 || {
+    echo "settle-auto-selftest: bun unavailable, abort"; exit 127
+}
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/settle-auto-selftest.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
-export TMPDIR="$SCRATCH"   # 插件日志目录 = $TMPDIR/opencode/settle-auto —— 观测断言用
-PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+export TMPDIR="$SCRATCH" # 插件日志目录 = $TMPDIR/opencode/settle-auto —— 观测断言用
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 
 # settle 桩：吐固定 agent_actions JSON，并留调用计数
-cat > "$SCRATCH/stub-settle" <<EOF
+cat >"$SCRATCH/stub-settle" <<EOF
 #!/usr/bin/env bash
 echo "invoked" >> "$SCRATCH/stub-count"
 echo '{"agent_actions":[{"skill":"agent-experience","action":"capture-if-signaled","hint":"命中三信号任一 MUST 捕获"}],"operation":"settle"}'
@@ -29,7 +38,7 @@ export SETTLE_AUTO_IDLE_MIN_S=0
 export SETTLE_AUTO_NUDGE_COOLDOWN_S=3600
 export SETTLE_AUTO_CMD="$SCRATCH/stub-settle"
 
-cat > "$SCRATCH/behavior.ts" <<EOF
+cat >"$SCRATCH/behavior.ts" <<EOF
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const poll = async (f: () => boolean, ms = 2000) => {
   const end = Date.now() + ms;
@@ -80,27 +89,27 @@ cleanup();
 console.log("behavior-ok");
 EOF
 if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
-  ok "编辑→空闲→代跑 settle→注入（三信号指引）；窗口关闭/冷却/子会话三防环门全拦"
+    ok "编辑→空闲→代跑 settle→注入（三信号指引）；窗口关闭/冷却/子会话三防环门全拦"
 else
-  bad "行为断言失败: $out"
+    bad "行为断言失败: $out"
 fi
 
 # ⑤ 观测性：成功 → done 行无条件落盘（无 DEBUG 门）；失败 → rc/sig + stderr 片段落盘
 LOG="$SCRATCH/opencode/settle-auto/debug.log"
 if grep -q "settle done sid=ses_A_top" "$LOG" 2>/dev/null && grep -q "actions=1" "$LOG" 2>/dev/null; then
-  ok "settle done 行无条件落盘（含 actions 数，无 DEBUG 门）"
+    ok "settle done 行无条件落盘（含 actions 数，无 DEBUG 门）"
 else
-  bad "debug.log 缺 settle done 行（观测缺口回归）"
+    bad "debug.log 缺 settle done 行（观测缺口回归）"
 fi
 
-cat > "$SCRATCH/stub-settle-fail" <<'STUB_EOF'
+cat >"$SCRATCH/stub-settle-fail" <<'STUB_EOF'
 #!/usr/bin/env bash
 echo "boom: probe dead" >&2
 exit 1
 STUB_EOF
 chmod +x "$SCRATCH/stub-settle-fail"
 
-cat > "$SCRATCH/failure.ts" <<TS_EOF
+cat >"$SCRATCH/failure.ts" <<TS_EOF
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const poll = async (f: () => boolean, ms = 2000) => {
   const end = Date.now() + ms;
@@ -124,14 +133,14 @@ cleanup();
 console.log("failure-run-done");
 TS_EOF
 if out="$(bun run "$SCRATCH/failure.ts" 2>&1)"; then :; else bad "failure.ts 崩: $out"; fi
-if grep -q "settle failed sid=ses_F_top" "$LOG" 2>/dev/null \
-   && grep -Eq "settle failed sid=ses_F_top.*rc=1" "$LOG" 2>/dev/null; then
-  ok "settle failed 行含 rc/sig 细节与 stderr 片段"
+if grep -q "settle failed sid=ses_F_top" "$LOG" 2>/dev/null &&
+    grep -Eq "settle failed sid=ses_F_top.*rc=1" "$LOG" 2>/dev/null; then
+    ok "settle failed 行含 rc/sig 细节与 stderr 片段"
 else
-  bad "失败日志缺 rc/sig/stderr 细节"
+    bad "失败日志缺 rc/sig/stderr 细节"
 fi
 
-cat > "$SCRATCH/off.ts" <<EOF
+cat >"$SCRATCH/off.ts" <<EOF
 process.env.SETTLE_AUTO_OFF = "1";
 const ctx: any = { tool: { hook: () => { console.error("hook registered under SETTLE_AUTO_OFF=1"); process.exit(1); } } };
 const m = await import("$PLUGIN");

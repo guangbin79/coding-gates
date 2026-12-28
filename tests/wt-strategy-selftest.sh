@@ -15,22 +15,33 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/gy-worktree-strategy/gy-worktree-strategy.ts"
 GUARD="${GIT_GUARD_PLUGIN:-$ROOT/git-guard/adapters/opencode/git-guard.ts}"
 FIXTURE="$ROOT/tests/wt-name-cases.tsv"
-command -v bun >/dev/null 2>&1 || { echo "wt-strategy-selftest: bun unavailable, abort"; exit 127; }
-command -v git >/dev/null 2>&1 || { echo "wt-strategy-selftest: git unavailable, abort"; exit 127; }
+command -v bun >/dev/null 2>&1 || {
+    echo "wt-strategy-selftest: bun unavailable, abort"; exit 127
+}
+command -v git >/dev/null 2>&1 || {
+    echo "wt-strategy-selftest: git unavailable, abort"; exit 127
+}
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/wt-strategy-selftest.XXXXXX")"
 REG="$SCRATCH/wt-family-registry.jsonl"
 trap 'rm -rf "$SCRATCH"' EXIT
-PASS=0; FAIL=0
+PASS=0
+FAIL=0
 export WT_FAMILY_REGISTRY="$REG" # 所有 bun 驱动统一隔离（真册零触碰）
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 MAIN="$SCRATCH/wtstrat" # 仓名入公式前缀，与占位符替换一致
 git init -q "$MAIN" && git -C "$MAIN" config user.email t@t && git -C "$MAIN" config user.name t
-echo base > "$MAIN/tracked.txt" && git -C "$MAIN" add tracked.txt && git -C "$MAIN" commit -q -m "chore: init"
+echo base >"$MAIN/tracked.txt" && git -C "$MAIN" add tracked.txt && git -C "$MAIN" commit -q -m "chore: init"
 WTPARENT="$(dirname "$(cd "$MAIN" && pwd -P)")" # 物理路径：git 回报物理 getcwd（symlink 平台防假红）
 
 # ---- 驱动骨架：import 插件→mock ctx 捕获 definition→逐用例 assert，FAIL 即非零退出 ----
-cat > "$SCRATCH/wts.ts" <<'EOF'
+cat >"$SCRATCH/wts.ts" <<'EOF'
 const defs: any[] = [];
 const ctx: any = { worktree: { transform: (fn: any) => fn({ add: (d: any) => defs.push(d) }) } };
 const m = await import(process.env.PLUGIN!);
@@ -45,7 +56,7 @@ export { def, ctx, m };
 EOF
 
 # ---- A1/A2/A3：编码→公式＋公式直传＋sanitize 全拒（夹具消费）----
-cat > "$SCRATCH/a1a3.ts" <<'EOF'
+cat >"$SCRATCH/a1a3.ts" <<'EOF'
 const { def, gt, die, pass } = await import(process.env.WTS!);
 const P = process.env.PARENT!, MAIN = process.env.MAIN!, KW = "__wt-";
 const rows = require("node:fs").readFileSync(process.env.FIXTURE!, "utf8").split("\n")
@@ -75,22 +86,22 @@ await reject("A3 formula-slash", `${P}/wtstrat__wt-a/b__12345678`);
 await reject("A3 formula-long", `${P}/wtstrat__wt-${"x".repeat(300)}__12345678`);
 for (const c of created) console.log(`created:${c}`);
 EOF
-if out="$(PLUGIN="$PLUGIN" WTS="$SCRATCH/wts.ts" FIXTURE="$FIXTURE" PARENT="$WTPARENT" MAIN="$MAIN" bun run "$SCRATCH/a1a3.ts" 2>&1)" \
-  && [ "$(echo "$out" | grep -c '^PASS ')" -eq 13 ]; then
-  ok "A1/A2/A3 编码名→公式名落盘同级父目录（夹具 ok 行）＋公式缺后缀自动补＋sanitize/梯③ 全拒（夹具 reject 行＋公式侧空白/斜杠/超长）"
+if out="$(PLUGIN="$PLUGIN" WTS="$SCRATCH/wts.ts" FIXTURE="$FIXTURE" PARENT="$WTPARENT" MAIN="$MAIN" bun run "$SCRATCH/a1a3.ts" 2>&1)" &&
+    [ "$(echo "$out" | grep -c '^PASS ')" -eq 13 ]; then
+    ok "A1/A2/A3 编码名→公式名落盘同级父目录（夹具 ok 行）＋公式缺后缀自动补＋sanitize/梯③ 全拒（夹具 reject 行＋公式侧空白/斜杠/超长）"
 else
-  bad "A1/A2/A3 断言异常: $out"
+    bad "A1/A2/A3 断言异常: $out"
 fi
 mapfile -t CREATED < <(echo "$out" | grep '^created:' | cut -d: -f2-)
 C1="${CREATED[0]:-}" C2="${CREATED[1]:-}" C3="${CREATED[3]:-}" # [3]=A2 公式树（0-2 为 A1 三棵）
 # 夹具形状契约守卫（ocr r2）：ok 行≠3 时位置索引静默错位——响亮失败防 C3 空值退化成根目录写
 if [ "${#CREATED[@]}" -ne 4 ] || [ -z "$C1" ] || [ -z "$C2" ] || [ -z "$C3" ]; then
-  bad "夹具形状契约破：created 行数 ${#CREATED[@]}≠4（wt-name-cases.tsv ok 行应为 3＋A2 公式树）"; exit 1
+    bad "夹具形状契约破：created 行数 ${#CREATED[@]}≠4（wt-name-cases.tsv ok 行应为 3＋A2 公式树）"; exit 1
 fi
 
 # ---- A4：撞名重掷（WT_FAMILY_HEX 测试缝确定性钉：逗号列循环消费；MODE=exhaust 为耗尽形态）；
 # 用公式直传形态（固定 8 位戳）——编码路径的 stamp() 现取值遇分钟界会与预置目录错位（抖动假红）----
-cat > "$SCRATCH/a4.ts" <<'EOF'
+cat >"$SCRATCH/a4.ts" <<'EOF'
 const { def, die, pass, gt } = await import(process.env.WTS!);
 try {
   const r = await def.create({ sourceDirectory: process.env.MAIN, directory: process.env.PARENT + "/" + process.env.SUG });
@@ -108,25 +119,25 @@ try {
 EOF
 mkdir -p "$WTPARENT/wtstrat__wt-a4-b4__01020304-abcd" # 占位：初掷 abcd 必撞（公式直传，戳固定零抖动）
 if out="$(PLUGIN="$PLUGIN" WTS="$SCRATCH/wts.ts" SUG="wtstrat__wt-a4-b4__01020304" WANT="ff01" PARENT="$WTPARENT" MAIN="$MAIN" WT_FAMILY_HEX="abcd,ff01" bun run "$SCRATCH/a4.ts" 2>&1)" && echo "$out" | grep -q "^PASS A4 reroll "; then
-  ok "A4 撞名重掷：初掷 abcd 撞预置目录→重掷 ff01 成功"
+    ok "A4 撞名重掷：初掷 abcd 撞预置目录→重掷 ff01 成功"
 else
-  bad "A4 撞名重掷异常: $out"
+    bad "A4 撞名重掷异常: $out"
 fi
 A4PATH="$WTPARENT/wtstrat__wt-a4-b4__01020304-ff01" # 重掷值确定＝单点断言
 [ -d "$A4PATH" ] || A4PATH=""
 mkdir -p "$WTPARENT/wtstrat__wt-a4x-b4x__01020304-cafe" # 恒撞：4 掷全 cafe
 if out="$(PLUGIN="$PLUGIN" WTS="$SCRATCH/wts.ts" SUG="wtstrat__wt-a4x-b4x__01020304" MODE="exhaust" PARENT="$WTPARENT" MAIN="$MAIN" WT_FAMILY_HEX="cafe" bun run "$SCRATCH/a4.ts" 2>&1)" && echo "$out" | grep -q "^PASS A4 exhaust"; then
-  ok "A4 重掷耗尽（初掷＋3 均 cafe 撞）→OperationError 撞名自愈失败"
+    ok "A4 重掷耗尽（初掷＋3 均 cafe 撞）→OperationError 撞名自愈失败"
 else
-  bad "A4 耗尽断言异常: $out"
+    bad "A4 耗尽断言异常: $out"
 fi
 
 # ---- A5/A6：remove 幂等三态＋force 请求＋list 自有过滤 ----
 BTREE="$WTPARENT/wtstrat__wt-bash-x__01010101" # bash 形态树（janitor/agora 域，strategy 不认领）
 git -C "$MAIN" worktree add "$BTREE" -b bashx -q
-rm -rf "$C2"                                     # 带外清除（janitor 语义前置态）
-echo dirty > "$C3/dirty.txt"                     # C3 树未净：无 force 应拒（请求 force）
-cat > "$SCRATCH/a5a6.ts" <<'EOF'
+rm -rf "$C2"                # 带外清除（janitor 语义前置态）
+echo dirty >"$C3/dirty.txt" # C3 树未净：无 force 应拒（请求 force）
+cat >"$SCRATCH/a5a6.ts" <<'EOF'
 const { def, gt, die, pass } = await import(process.env.WTS!);
 const MAIN = process.env.MAIN!;
 const C1 = process.env.C1!, C2 = process.env.C2!, C3 = process.env.C3!, BTREE = process.env.BTREE!, A4 = process.env.A4PATH!;
@@ -152,29 +163,30 @@ if (has(C1) || has(C2) || has(C3) || has(BTREE)) die("A6 list", "已删/非自�
 pass("A6 list", `${dirs.length} 项`);
 EOF
 if out="$(PLUGIN="$PLUGIN" WTS="$SCRATCH/wts.ts" PARENT="$WTPARENT" MAIN="$MAIN" \
-  C1="$C1" C2="$C2" C3="$C3" BTREE="$BTREE" A4PATH="$A4PATH" bun run "$SCRATCH/a5a6.ts" 2>&1)" \
-  && [ "$(echo "$out" | grep -c '^PASS ')" -eq 6 ]; then
-  ok "A5/A6 remove 三态（自有实删＋tombstone／带外已删 no-op／非自有拒）＋force 请求＋list 只报自有树＋roots（bash 树不认领、带外过滤）"
+    C1="$C1" C2="$C2" C3="$C3" BTREE="$BTREE" A4PATH="$A4PATH" bun run "$SCRATCH/a5a6.ts" 2>&1)" &&
+    [ "$(echo "$out" | grep -c '^PASS ')" -eq 6 ]; then
+    ok "A5/A6 remove 三态（自有实删＋tombstone／带外已删 no-op／非自有拒）＋force 请求＋list 只报自有树＋roots（bash 树不认领、带外过滤）"
 else
-  bad "A5/A6 断言异常: $out"
+    bad "A5/A6 断言异常: $out"
 fi
 
 # ---- A7：jsonl 双向＋janitor 读端（撕裂尾行容忍＋代清合格树）----
-n_create="$(grep -c '"op":"create"' "$REG")"; n_tomb="$(grep -c '"op":"tombstone"' "$REG")"
+n_create="$(grep -c '"op":"create"' "$REG")"
+n_tomb="$(grep -c '"op":"tombstone"' "$REG")"
 if grep -qF "$C1" "$REG" && [ "$n_create" -eq 5 ] && [ "$n_tomb" -eq 3 ]; then
-  ok "A7 jsonl 双向：create 5 行（A1×3＋A2＋A4）／tombstone 3 行（C1/C2/C3）齐"
+    ok "A7 jsonl 双向：create 5 行（A1×3＋A2＋A4）／tombstone 3 行（C1/C2/C3）齐"
 else
-  bad "A7 jsonl 行数异常: create=$n_create tomb=$n_tomb expect 5/3"
+    bad "A7 jsonl 行数异常: create=$n_create tomb=$n_tomb expect 5/3"
 fi
 SWPTREE="$WTPARENT/wtstrat__wt-swp-a__01010101"
 git -C "$MAIN" worktree add "$SWPTREE" -b wtstrat__wt-swp-a__01010101 -q # 合格树：净且==主干 HEAD
 DTTREE="$WTPARENT/wtstrat__wt-swp-b__01010101"
 git -C "$MAIN" worktree add "$DTTREE" -b wtstrat__wt-swp-b__01010101 -q
-git -C "$DTTREE" checkout -q --detach && echo dirty > "$DTTREE/dirty.txt" # detached＋脏：终闸 B1 数据销毁回归（sweep 必 keep）
+git -C "$DTTREE" checkout -q --detach && echo dirty >"$DTTREE/dirty.txt" # detached＋脏：终闸 B1 数据销毁回归（sweep 必 keep）
 REG2="$SCRATCH/registry2.jsonl"
 printf '{"v":1,"op":"create","path":"%s","root":"%s","branch":"wtstrat__wt-swp-a__01010101","ts":%s}\n{"v":1,"op":"create","path":"%s","root":"%s","branch":"wtstrat__wt-swp-b__01010101","ts":%s}\n{"v":1,"op":"cre' \
-  "$SWPTREE" "$MAIN" "$(( $(date +%s%3N) - 700000 ))" "$DTTREE" "$MAIN" "$(( $(date +%s%3N) - 700000 ))" > "$REG2" # 末行撕裂（O_APPEND 交错模拟）
-cat > "$SCRATCH/sweep.ts" <<'EOF'
+    "$SWPTREE" "$MAIN" "$(($(date +%s%3N) - 700000))" "$DTTREE" "$MAIN" "$(($(date +%s%3N) - 700000))" >"$REG2" # 末行撕裂（O_APPEND 交错模拟）
+cat >"$SCRATCH/sweep.ts" <<'EOF'
 const hooks: any = {};
 const ctx: any = { tool: { hook: (ev: string, f: any) => { hooks[ev] = f; } },
   session: { get: async () => ({ parentID: null, location: { directory: process.env.MAIN } }) },
@@ -189,20 +201,20 @@ GIT_GUARD_IDLE_MIN_S=0 WT_FAMILY_REGISTRY="$REG2" GUARD="$GUARD" MAIN="$MAIN" bu
 SWEEP_PID=$!
 swept=0
 for _ in $(seq 1 30); do
-  [ ! -d "$SWPTREE" ] && swept=1 && break
-  sleep 0.5
+    [ ! -d "$SWPTREE" ] && swept=1 && break
+    sleep 0.5
 done
 wait "$SWEEP_PID"
-if [ "$swept" -eq 1 ] && ! git -C "$MAIN" rev-parse -q --verify "refs/heads/wtstrat__wt-swp-a__01010101" >/dev/null 2>&1 \
-  && [ -d "$DTTREE" ] && [ -f "$DTTREE/dirty.txt" ] \
-  && grep -q '"op":"tombstone"' "$REG2" && grep -q '^{"v":1,"op":"cre' "$REG2"; then
-  ok "A7 janitor 读端：撕裂尾行容忍＋10min 龄合格树代清（目录/分支清＋tombstone 回写）＋detached 脏树 keep（B1 回归）"
+if [ "$swept" -eq 1 ] && ! git -C "$MAIN" rev-parse -q --verify "refs/heads/wtstrat__wt-swp-a__01010101" >/dev/null 2>&1 &&
+    [ -d "$DTTREE" ] && [ -f "$DTTREE/dirty.txt" ] &&
+    grep -q '"op":"tombstone"' "$REG2" && grep -q '^{"v":1,"op":"cre' "$REG2"; then
+    ok "A7 janitor 读端：撕裂尾行容忍＋10min 龄合格树代清（目录/分支清＋tombstone 回写）＋detached 脏树 keep（B1 回归）"
 else
-  bad "A7 sweep 断言异常: swept=$swept $(cat "$SCRATCH/sweep.out")"
+    bad "A7 sweep 断言异常: swept=$swept $(cat "$SCRATCH/sweep.out")"
 fi
 
 # ---- A8：git-guard T1 修订（接受编码名、拒垃圾）----
-cat > "$SCRATCH/gate.ts" <<'EOF'
+cat >"$SCRATCH/gate.ts" <<'EOF'
 let cb: any = null;
 const ctx: any = { tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
   session: { get: async () => ({ parentID: null, location: { directory: process.env.MAIN } }) },
@@ -230,29 +242,31 @@ await want("A8 slash-deny", false, "a/b-c");
 cleanup();
 console.log("gate-ok");
 EOF
-if out="$(WT_STRATEGY_TS="$PLUGIN" PLUGIN="$PLUGIN" GUARD="$GUARD" MAIN="$MAIN" bun run "$SCRATCH/gate.ts" 2>&1)" \
-  && [ "$(echo "$out" | grep -c '^PASS ')" -eq 4 ] && echo "$out" | grep -q "gate-ok"; then
-  ok "A8 gate T1 修订：编码名与公式名放行／无 dash 与带斜杠垃圾拒（双形态教学拒因）"
+if out="$(WT_STRATEGY_TS="$PLUGIN" PLUGIN="$PLUGIN" GUARD="$GUARD" MAIN="$MAIN" bun run "$SCRATCH/gate.ts" 2>&1)" &&
+    [ "$(echo "$out" | grep -c '^PASS ')" -eq 4 ] && echo "$out" | grep -q "gate-ok"; then
+    ok "A8 gate T1 修订：编码名与公式名放行／无 dash 与带斜杠垃圾拒（双形态教学拒因）"
 else
-  bad "A8 gate 断言异常: $out"
+    bad "A8 gate 断言异常: $out"
 fi
 # A8b 前提钉死（ag-6b2cc04d 披露）：探针落空须显式构造——原依赖机器无 strategy 部署的环态，部署漂移（plugins 面 2026-12-24 14:24 挂载）即假红
-if out="$(MODE="no-strategy" WT_STRATEGY_TS="$SCRATCH/absent-strategy.ts" PLUGIN="$PLUGIN" GUARD="$GUARD" MAIN="$MAIN" bun run "$SCRATCH/gate.ts" 2>&1)" \
-  && [ "$(echo "$out" | grep -c '^PASS ')" -eq 2 ] && echo "$out" | grep -q "gate-ok"; then
-  ok "A8b strategy 缺席回退（终闸 A1-W1）：探针落空→编码名拦回公式教学，公式名照常放行"
+if out="$(MODE="no-strategy" WT_STRATEGY_TS="$SCRATCH/absent-strategy.ts" PLUGIN="$PLUGIN" GUARD="$GUARD" MAIN="$MAIN" bun run "$SCRATCH/gate.ts" 2>&1)" &&
+    [ "$(echo "$out" | grep -c '^PASS ')" -eq 2 ] && echo "$out" | grep -q "gate-ok"; then
+    ok "A8b strategy 缺席回退（终闸 A1-W1）：探针落空→编码名拦回公式教学，公式名照常放行"
 else
-  bad "A8b 回退断言异常: $out"
+    bad "A8b 回退断言异常: $out"
 fi
 echo "note: A9 canonical 边界挂账（需主仓部署＋真 serve，goal 预算裁决砍，升级探针补）"
 
 # ---- A10：既有 selftest 回归 ----
 for t in git-guard-selftest git-guard-wt-gate-selftest wt-create-gate-selftest wt-new-selftest; do
-  if out10="$(bash "$ROOT/tests/$t.sh" 2>&1)"; then
-    ok "A10 回归 $t.sh 全绿"
-  else
-    bad "A10 回归破 $t.sh: $out10"
-  fi
+    if out10="$(bash "$ROOT/tests/$t.sh" 2>&1)"; then
+        ok "A10 回归 $t.sh 全绿"
+    else
+        bad "A10 回归破 $t.sh: $out10"
+    fi
 done
 
 echo "----------------------------------------"
-[ "$FAIL" -eq 0 ] && echo "all $PASS cases passed" || { echo "pass=$PASS fail=$FAIL"; exit 1; }
+[ "$FAIL" -eq 0 ] && echo "all $PASS cases passed" || {
+    echo "pass=$PASS fail=$FAIL"; exit 1
+}

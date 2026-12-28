@@ -10,12 +10,21 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CORE="$ROOT/git-guard/core"
 ADAPTER="$ROOT/git-guard/adapters/opencode/git-guard.ts"
-PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 
 if [ -s "$ADAPTER" ]; then ok "④ adapter 在位（L3 钩子翻译层落点）"; else bad "④ adapter 缺席: $ADAPTER"; fi
-if ls "$CORE"/*.ts >/dev/null 2>&1; then ok "④ core 在位（L2 纯逻辑层落点）"; else echo "FAIL: core/ 无 .ts——L2 层缺席"; exit 1; fi
+if ls "$CORE"/*.ts >/dev/null 2>&1; then ok "④ core 在位（L2 纯逻辑层落点）"; else
+    echo "FAIL: core/ 无 .ts——L2 层缺席"; exit 1
+fi
 
 h1="$(grep -nE '(from|require[[:space:]]*\(|import[[:space:]]*\(|import)[[:space:]]*["'\'']opencode' "$CORE"/*.ts)"
 if [ -z "$h1" ]; then ok "① core 无 opencode import（含 require(/import( 动态形态）"; else bad "① opencode import 命中: $h1"; fi
@@ -31,4 +40,6 @@ if [ -z "$h3" ]; then ok "③ core import 全为 node: 内建（不锚行首—�
 if grep -q 'from[[:space:]]*"../../core/git-guard-core"' "$ADAPTER"; then ok "⑤ adapter 接线 core（L3→L2 依赖边在位）"; else bad "⑤ adapter 未 import core——拆层接线断（L2 沦死代码）"; fi
 
 echo "----------------------------------------"
-[ "$FAIL" -eq 0 ] && echo "all $PASS cases passed" || { echo "pass=$PASS fail=$FAIL"; exit 1; }
+[ "$FAIL" -eq 0 ] && echo "all $PASS cases passed" || {
+    echo "pass=$PASS fail=$FAIL"; exit 1
+}

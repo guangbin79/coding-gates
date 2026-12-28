@@ -15,23 +15,32 @@
 # 同殒→残留属 best-effort 边缘（同 gate 组杀语义）；PID 极限复用同。
 
 HB_MS="${OCR_QUEUE_HEARTBEAT_MS:-}"
-case "$HB_MS" in ''|*[!0-9]*) HB_MS=30000 ;; esac # 同源 gate：空/非数字落缺省
-[ "${#HB_MS}" -gt 10 ] && HB_MS=30000 # 原始串先封顶：≤10 位纯数字必 < 2^63，下式算术永不报错（防展开错炸壳/漏 stderr）
-HB_MS=$((10#$HB_MS)) || HB_MS=30000 # gate 走 parseInt(_,10)：剥前导零防八进制误判
-[ "$HB_MS" -eq 0 ] && HB_MS=30000 # 解析值 0（含 00/000…）皆 falsy，对齐 gate parseInt(..)||30000
-[ "$HB_MS" -gt 600000 ] && HB_MS=30000 # >10min/拍落缺省：心跳须活过 1200s 僵态梯首档（半档余量）
-[ "$HB_MS" -lt 50 ] && HB_MS=50 # 同 gate Math.max(50,…) 下限
+case "$HB_MS" in '' | *[!0-9]*) HB_MS=30000 ;; esac # 同源 gate：空/非数字落缺省
+[ "${#HB_MS}" -gt 10 ] && HB_MS=30000               # 原始串先封顶：≤10 位纯数字必 < 2^63，下式算术永不报错（防展开错炸壳/漏 stderr）
+HB_MS=$((10#$HB_MS)) || HB_MS=30000                 # gate 走 parseInt(_,10)：剥前导零防八进制误判
+[ "$HB_MS" -eq 0 ] && HB_MS=30000                   # 解析值 0（含 00/000…）皆 falsy，对齐 gate parseInt(..)||30000
+[ "$HB_MS" -gt 600000 ] && HB_MS=30000              # >10min/拍落缺省：心跳须活过 1200s 僵态梯首档（半档余量）
+[ "$HB_MS" -lt 50 ] && HB_MS=50                     # 同 gate Math.max(50,…) 下限
 printf -v HB_S '%d.%03d' $((HB_MS / 1000)) $((HB_MS % 1000))
 
-HB_DIR="$PWD/.review-loop"; HB_FILE="$HB_DIR/.ocr-queue-wait"
+HB_DIR="$PWD/.review-loop"
+HB_FILE="$HB_DIR/.ocr-queue-wait"
 MYPID=$$
-( while kill -0 "$MYPID" 2>/dev/null; do mkdir -p "$HB_DIR" 2>/dev/null; touch "$HB_FILE" 2>/dev/null; sleep "$HB_S"; done; rm -f "$HB_FILE" ) </dev/null >/dev/null 2>&1 &
+(
+    while kill -0 "$MYPID" 2>/dev/null; do
+        mkdir -p "$HB_DIR" 2>/dev/null
+        touch "$HB_FILE" 2>/dev/null
+        sleep "$HB_S"
+    done
+    rm -f "$HB_FILE"
+) </dev/null >/dev/null 2>&1 &
 trap 'rm -f "$HB_FILE"' EXIT # 完成即清：成功/失败/信号转换退出同款（watcher 兜 kill 死路径）
 
-LOCK_DIR="$HOME/.opencodereview"; LOCK="$LOCK_DIR/review.lock"
-if [ -n "${HOME:-}" ] && command -v flock >/dev/null 2>&1 && mkdir -p "$LOCK_DIR" 2>/dev/null && ( exec 9>>"$LOCK" ) 2>/dev/null; then
-  flock -x -o "$LOCK" ocr "$@" # 排队阻塞等锁；拿不到不拦路 fail-open 直跑
+LOCK_DIR="$HOME/.opencodereview"
+LOCK="$LOCK_DIR/review.lock"
+if [ -n "${HOME:-}" ] && command -v flock >/dev/null 2>&1 && mkdir -p "$LOCK_DIR" 2>/dev/null && (exec 9>>"$LOCK") 2>/dev/null; then
+    flock -x -o "$LOCK" ocr "$@" # 排队阻塞等锁；拿不到不拦路 fail-open 直跑
 else
-  ocr "$@" # fail-open 直跑
+    ocr "$@" # fail-open 直跑
 fi
 exit $?

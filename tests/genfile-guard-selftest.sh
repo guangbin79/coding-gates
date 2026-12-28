@@ -8,15 +8,24 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/genfile-guard/genfile-guard.ts"
-command -v bun >/dev/null 2>&1 || { echo "genfile-guard-selftest: bun unavailable, abort"; exit 127; }
+command -v bun >/dev/null 2>&1 || {
+    echo "genfile-guard-selftest: bun unavailable, abort"; exit 127
+}
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/genfile-guard-selftest.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
-PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 
 # ①②③④ 行为：假 ctx 捕获 execute.before 回调，直接驱动
-cat > "$SCRATCH/behavior.ts" <<EOF
+cat >"$SCRATCH/behavior.ts" <<EOF
 let cb: any = null;
 const ctx: any = {
   tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
@@ -62,13 +71,13 @@ try { await call("outputs/x.md", "bash"); } catch { console.error("non-edit tool
 console.log("behavior-ok");
 EOF
 if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
-  ok "加载＋拦截/放行矩阵（穿越、反斜杠、符号链接语义、段相等）＋write 拦/bash 不拦"
+    ok "加载＋拦截/放行矩阵（穿越、反斜杠、符号链接语义、段相等）＋write 拦/bash 不拦"
 else
-  bad "行为断言失败: $out"
+    bad "行为断言失败: $out"
 fi
 
 # ⑤ kill switch
-cat > "$SCRATCH/off.ts" <<EOF
+cat >"$SCRATCH/off.ts" <<EOF
 process.env.GENFILE_GUARD_OFF = "1";
 const ctx: any = { tool: { hook: () => { console.error("hook registered under GENFILE_GUARD_OFF=1"); process.exit(1); } } };
 const m = await import("$PLUGIN");

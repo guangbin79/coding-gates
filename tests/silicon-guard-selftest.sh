@@ -8,16 +8,25 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/silicon-guard/silicon-guard.ts"
-command -v bun >/dev/null 2>&1 || { echo "silicon-guard-selftest: bun unavailable, abort"; exit 127; }
+command -v bun >/dev/null 2>&1 || {
+    echo "silicon-guard-selftest: bun unavailable, abort"; exit 127
+}
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/silicon-guard-selftest.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
-PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 
-export SILICON_GUARD_TEST_HOUR=15   # 非 02 时：闸应拦
+export SILICON_GUARD_TEST_HOUR=15 # 非 02 时：闸应拦
 
-cat > "$SCRATCH/behavior.ts" <<EOF
+cat >"$SCRATCH/behavior.ts" <<EOF
 let cb: any = null;
 const ctx: any = {
   tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
@@ -58,14 +67,14 @@ for (const c of allowed) {
 console.log("behavior-ok");
 EOF
 if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
-  ok "时段闸（15 时拦 maintain --apply）＋旧口拦截＋公开面/预览形态放行"
+    ok "时段闸（15 时拦 maintain --apply）＋旧口拦截＋公开面/预览形态放行"
 else
-  bad "行为断言失败: $out"
+    bad "行为断言失败: $out"
 fi
 
 # ② 02 时放行：唯一调度窗内不拦
 export SILICON_GUARD_TEST_HOUR=2
-cat > "$SCRATCH/hour2.ts" <<EOF
+cat >"$SCRATCH/hour2.ts" <<EOF
 const ctx: any = {
   tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") (ctx as any).before = f; } },
   event: { subscribe: async function* () { return; } },
@@ -79,7 +88,7 @@ EOF
 if bun run "$SCRATCH/hour2.ts" >/dev/null 2>&1; then ok "02 时调度窗内 maintain --apply 放行"; else bad "02 时误拦"; fi
 
 unset SILICON_GUARD_TEST_HOUR
-cat > "$SCRATCH/off.ts" <<EOF
+cat >"$SCRATCH/off.ts" <<EOF
 process.env.SILICON_GUARD_OFF = "1";
 const ctx: any = { tool: { hook: () => { console.error("hook registered under SILICON_GUARD_OFF=1"); process.exit(1); } } };
 const m = await import("$PLUGIN");

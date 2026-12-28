@@ -21,77 +21,96 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/syntax-check/syntax-check.ts"
-command -v bun >/dev/null 2>&1 || { echo "syntax-check-selftest: bun unavailable, abort"; exit 127; }
+command -v bun >/dev/null 2>&1 || {
+    echo "syntax-check-selftest: bun unavailable, abort"; exit 127
+}
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/syntax-check-selftest.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
-PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 
-A="$SCRATCH/a"; B="$SCRATCH/b"   # A=driver/server cwd（≠工作区根），B=会话工作区根
+A="$SCRATCH/a"
+B="$SCRATCH/b" # A=driver/server cwd（≠工作区根），B=会话工作区根
 mkdir -p "$A" "$B"
-printf '#!/bin/sh\necho ok\n'    > "$B/good.sh"    # 须真净：无 shebang 会吃 SC2148(error)，二钉后 exit 1 即 FAIL，①/①b 误红
-printf '#!/bin/sh\nfoo="a b"\necho $foo\n' > "$B/info.sh"  # 真 shellcheck -S warning → SC2086(info) 被过滤，exit 0 静默（注意 echo $foo 无赋值时是 SC2154 warning，非 info）
-printf '#!/bin/sh\nfoo=1\n'          > "$B/warn.sh"  # 真 shellcheck -S warning → SC2034(warning)，exit 1 FAIL
-printf 'if then fi\n'           > "$B/bad.sh"     # bash -n 语法错
-printf 'print("hi")\n'          > "$B/good.py"
-printf 'import os\nx = no_such_name\n' > "$B/viol.py"  # ruff F401+F821 违规
-printf 'def f(:\n'              > "$B/bad.py"
-printf '\xef\xbb\xbfprint("bom ok")\n' > "$B/bom.py"  # UTF-8 BOM：真解释器/ruff 都收，wrapper 不得假 FAIL
+printf '#!/bin/sh\necho ok\n' >"$B/good.sh"              # 须真净：无 shebang 会吃 SC2148(error)，二钉后 exit 1 即 FAIL，①/①b 误红
+printf '#!/bin/sh\nfoo="a b"\necho $foo\n' >"$B/info.sh" # 真 shellcheck -S warning → SC2086(info) 被过滤，exit 0 静默（注意 echo $foo 无赋值时是 SC2154 warning，非 info）
+printf '#!/bin/sh\nfoo=1\n' >"$B/warn.sh"                # 真 shellcheck -S warning → SC2034(warning)，exit 1 FAIL
+printf 'if then fi\n' >"$B/bad.sh"                       # bash -n 语法错
+printf 'print("hi")\n' >"$B/good.py"
+printf 'import os\nx = no_such_name\n' >"$B/viol.py" # ruff F401+F821 违规
+printf 'def f(:\n' >"$B/bad.py"
+printf '\xef\xbb\xbfprint("bom ok")\n' >"$B/bom.py" # UTF-8 BOM：真解释器/ruff 都收，wrapper 不得假 FAIL
 # 七语言层夹具（2026-12-15 本机实测钉死：node v24 / bun 1.3.14 / gcc 9.5；好夹具须真净——任一误 FAIL 触发停手条件）
-printf 'console.log(1)\n' > "$B/good.mjs";  printf 'const x = ;\n' > "$B/bad.mjs"
-printf 'console.log(1)\n' > "$B/good.cjs";  printf 'const x = ;\n' > "$B/bad.cjs"
-printf 'import { readFileSync } from "node:fs"\nconst n: number = readFileSync.length\nconsole.log(n)\n' > "$B/good.ts"
-printf 'enum E { A, B }\nconst e: E = E.A\nconsole.log(e)\n' > "$B/enum.ts"
-printf 'import { foo } from "./no-such-module"\nconsole.log(foo)\n' > "$B/missimp.ts"   # bun 不解析依赖：rc=0 静默
-printf 'const x: number = 1\n' > "$B/good.mts"; printf 'const x: number = 1\n' > "$B/good.cts"
-printf 'const x: number =\n' > "$B/bad.ts"
-printf 'int main(void) { return 0; }\n' > "$B/good.c";  printf 'int main(void) { return 0 }\n' > "$B/bad.c"
-printf '#include "no_such_header.h"\nint main(void) { return 0; }\n' > "$B/incmiss.c"   # 仅缺 include：全指纹→降噪静默
-printf 'int main(void) { return 0 }\n#include "no_such_header.h"\n' > "$B/synerr_before_incmiss.c"  # 语法错置缺 include 前两类齐报→FAIL（反序被 fatal 截断属预期静默）
-printf '#include "lvl1.h"\nint main(void) { return 0; }\n' > "$B/nested.c"              # 嵌套伴生 "In file included from" 不参与裁定
-printf '#include "no_such_lvl2.h"\n' > "$B/lvl1.h"
-printf 'int main() { int x = 1; return x; }\n' > "$B/good.cpp"  # C++14 兼容语法（host 默认 -std 上限边界，README 记账）
-printf 'int main() { return 0 }\n' > "$B/bad.cpp"
-printf 'if then fi\n'           > "$A/good.sh"    # cwd 侧坏语法 .sh：回落 cwd 即触发 bash -n FAIL，用来抓住「假 FAIL」与解析错向
-printf 'def f(:\n'              > "$A/bad.py"     # fail-open 场景：回落 cwd 命中它才报且路径可辨
+printf 'console.log(1)\n' >"$B/good.mjs"
+printf 'const x = ;\n' >"$B/bad.mjs"
+printf 'console.log(1)\n' >"$B/good.cjs"
+printf 'const x = ;\n' >"$B/bad.cjs"
+printf 'import { readFileSync } from "node:fs"\nconst n: number = readFileSync.length\nconsole.log(n)\n' >"$B/good.ts"
+printf 'enum E { A, B }\nconst e: E = E.A\nconsole.log(e)\n' >"$B/enum.ts"
+printf 'import { foo } from "./no-such-module"\nconsole.log(foo)\n' >"$B/missimp.ts" # bun 不解析依赖：rc=0 静默
+printf 'const x: number = 1\n' >"$B/good.mts"
+printf 'const x: number = 1\n' >"$B/good.cts"
+printf 'const x: number =\n' >"$B/bad.ts"
+printf 'int main(void) { return 0; }\n' >"$B/good.c"
+printf 'int main(void) { return 0 }\n' >"$B/bad.c"
+printf '#include "no_such_header.h"\nint main(void) { return 0; }\n' >"$B/incmiss.c"              # 仅缺 include：全指纹→降噪静默
+printf 'int main(void) { return 0 }\n#include "no_such_header.h"\n' >"$B/synerr_before_incmiss.c" # 语法错置缺 include 前两类齐报→FAIL（反序被 fatal 截断属预期静默）
+printf '#include "lvl1.h"\nint main(void) { return 0; }\n' >"$B/nested.c"                         # 嵌套伴生 "In file included from" 不参与裁定
+printf '#include "no_such_lvl2.h"\n' >"$B/lvl1.h"
+printf 'int main() { int x = 1; return x; }\n' >"$B/good.cpp" # C++14 兼容语法（host 默认 -std 上限边界，README 记账）
+printf 'int main() { return 0 }\n' >"$B/bad.cpp"
+printf 'if then fi\n' >"$A/good.sh" # cwd 侧坏语法 .sh：回落 cwd 即触发 bash -n FAIL，用来抓住「假 FAIL」与解析错向
+printf 'def f(:\n' >"$A/bad.py"     # fail-open 场景：回落 cwd 命中它才报且路径可辨
 # ⑦⑧ ccdb 夹具（ag-131f66）：独立子树防向上查找串染 flat 场景的「无 ccdb」前提；模板路径 __CCDBROOT__ 运行时落地（夹具路径必须绝对）
 CCDB="$SCRATCH/ccdb-tree"
 cp -r "$ROOT/tests/ccdb-tree" "$CCDB"
 find "$CCDB" -type f -exec sed -i "s|__CCDBROOT__|$CCDB|g" {} +
-CCEMPTY="$SCRATCH/ccdb-empty"; mkdir -p "$CCEMPTY/src" "$CCEMPTY/build/linux-check"   # ⑧ 全无条目库：回退裸跑臂（build/linux-check 形态兼验）
-printf '[]' > "$CCEMPTY/build/linux-check/compile_commands.json"
-printf 'int main(void) { return 0 }\n' > "$CCEMPTY/src/bad2.c"
-printf '#!/bin/sh\necho ok\n' > "$B/exe001.sh"   # ⑩ 无 exec 位夹具（真 shellcheck 0.9 不发 EXE 码，hint 语义由假 binary 钉）
+CCEMPTY="$SCRATCH/ccdb-empty"
+mkdir -p "$CCEMPTY/src" "$CCEMPTY/build/linux-check" # ⑧ 全无条目库：回退裸跑臂（build/linux-check 形态兼验）
+printf '[]' >"$CCEMPTY/build/linux-check/compile_commands.json"
+printf 'int main(void) { return 0 }\n' >"$CCEMPTY/src/bad2.c"
+printf '#!/bin/sh\necho ok\n' >"$B/exe001.sh" # ⑩ 无 exec 位夹具（真 shellcheck 0.9 不发 EXE 码，hint 语义由假 binary 钉）
 # ⑭⑮ 夹具：ugly.sh（tab 缩进＝shfmt -i 4 必有差行且 bash -n/shellcheck 干净）；ts-tree 独立子树（防向上查找串染 flat「无配置」前提，ccdb-tree 同款纪律）；
 # FAKEBIN_TS stub 走 PATH 注入（禁 node_modules/.bin——与 PATH-only 信任裁定同构）
-printf '#!/bin/sh\nif true; then\n\techo tabbed\nfi\n' > "$B/ugly.sh"
-printf 'if then fi\n'           > "$B/badfmt.sh"   # ⑮ 工具错形态夹具：真 shfmt parse 错（无 +/- 行→整输出单指纹零 hint）
-TSTREE="$SCRATCH/ts-tree"; mkdir -p "$TSTREE/src"
-for f in a-bad.mts b-bad.ts a-biome.ts c-biome.cts noerr.ts; do printf 'console.log(1)\n' > "$TSTREE/src/$f"; done
-mkdir -p "$TSTREE/src dir"; printf 'console.log(1)\n' > "$TSTREE/src dir/a-bad.mts"   # 空格路径夹具：tsc 行首 token 非贪 regex 会在空格截断吞真错（R1-B1 回归）
-printf 'console.log(1)\n' > "$TSTREE/src/del-biome.mts"   # 复合删竞态夹具（R2-B1 回归）：biome 建键→tsc 臂内删文件→重建→biome 须复报（早退残留键会吞）
-printf '{}\n' > "$TSTREE/tsconfig.json"; printf '{}\n' > "$TSTREE/biome.json"   # 配置仅作发现与 cwd 依据（读安全），内容不构成执行入口
-FAKEBIN_TS="$SCRATCH/fakebin_ts"; mkdir -p "$FAKEBIN_TS"
-cat > "$FAKEBIN_TS/tsc" <<'EOF'   # 恒打印三行他文件/空格路径 error 行 exit 2：「只裁被编文件行」＋rc≠0 零命中静默＋空格路径不截断（R1-B1 回归）都靠它钉；SC_DEL_FILE 在场时删该文件＝tsc 臂内删竞态模拟（R2-B1 回归）
+printf '#!/bin/sh\nif true; then\n\techo tabbed\nfi\n' >"$B/ugly.sh"
+printf 'if then fi\n' >"$B/badfmt.sh" # ⑮ 工具错形态夹具：真 shfmt parse 错（无 +/- 行→整输出单指纹零 hint）
+TSTREE="$SCRATCH/ts-tree"
+mkdir -p "$TSTREE/src"
+for f in a-bad.mts b-bad.ts a-biome.ts c-biome.cts noerr.ts; do printf 'console.log(1)\n' >"$TSTREE/src/$f"; done
+mkdir -p "$TSTREE/src dir"
+printf 'console.log(1)\n' >"$TSTREE/src dir/a-bad.mts" # 空格路径夹具：tsc 行首 token 非贪 regex 会在空格截断吞真错（R1-B1 回归）
+printf 'console.log(1)\n' >"$TSTREE/src/del-biome.mts" # 复合删竞态夹具（R2-B1 回归）：biome 建键→tsc 臂内删文件→重建→biome 须复报（早退残留键会吞）
+printf '{}\n' >"$TSTREE/tsconfig.json"
+printf '{}\n' >"$TSTREE/biome.json" # 配置仅作发现与 cwd 依据（读安全），内容不构成执行入口
+FAKEBIN_TS="$SCRATCH/fakebin_ts"
+mkdir -p "$FAKEBIN_TS"
+cat >"$FAKEBIN_TS/tsc" <<'EOF' # 恒打印三行他文件/空格路径 error 行 exit 2：「只裁被编文件行」＋rc≠0 零命中静默＋空格路径不截断（R1-B1 回归）都靠它钉；SC_DEL_FILE 在场时删该文件＝tsc 臂内删竞态模拟（R2-B1 回归）
 #!/usr/bin/env bash
 [ -n "$SC_DEL_FILE" ] && rm -f "$SC_DEL_FILE"
 printf '%s\n' "src/a-bad.mts(1,1): error TS9001: TSERR-A" "src/b-bad.ts(1,1): error TS9002: TSERR-B" "src dir/a-bad.mts(1,3): error TS9003: TSERR-A3"
 exit 2
 EOF
-cat > "$FAKEBIN_TS/biome" <<'EOF'   # argv 含 a-biome.ts／del-biome.mts 才报错 exit 1，否则 exit 0
+cat >"$FAKEBIN_TS/biome" <<'EOF' # argv 含 a-biome.ts／del-biome.mts 才报错 exit 1，否则 exit 0
 #!/usr/bin/env bash
 case "$*" in *a-biome.ts*|*del-biome.mts*) printf '%s\n' "src/a-biome.ts:1:1 lint/fake ━ error TSFAKE"; exit 1 ;; esac
 exit 0
 EOF
-cat > "$FAKEBIN_TS/shfmt" <<'EOF'   # argv 含 ugly.sh 打 diff 形态（+/− 行）exit 1，否则 exit 0
+cat >"$FAKEBIN_TS/shfmt" <<'EOF' # argv 含 ugly.sh 打 diff 形态（+/− 行）exit 1，否则 exit 0
 #!/usr/bin/env bash
 case "$*" in *ugly.sh*) printf '%s\n' "-		echo tabbed" "+    echo tabbed"; exit 1 ;; esac
 exit 0
 EOF
 chmod +x "$FAKEBIN_TS/tsc" "$FAKEBIN_TS/biome" "$FAKEBIN_TS/shfmt"
 
-cat > "$SCRATCH/driver.ts" <<'EOF'
+cat >"$SCRATCH/driver.ts" <<'EOF'
 import fs from "node:fs"
 const [scenario] = process.argv.slice(2)
 if (scenario === "failopen") process.env.SC_SESSION_EXPLODE = "1" // driver 侧自设，免除 bash env 前缀传递歧义
@@ -260,7 +279,7 @@ if (scenario === "resolve") {
 console.log("scenario-ok:" + scenario)
 EOF
 
-cat > "$SCRATCH/off.ts" <<'EOF'
+cat >"$SCRATCH/off.ts" <<'EOF'
 process.env.SYNTAX_CHECK_OFF = "1";
 const ctx: any = { tool: { hook: () => { console.error("hook registered under SYNTAX_CHECK_OFF=1"); process.exit(1); } } };
 const m = await import(process.env.SC_PLUGIN!);
@@ -269,30 +288,33 @@ console.log("off-ok");
 EOF
 
 export SC_PLUGIN="$PLUGIN" SC_ROOT_A="$A" SC_ROOT_B="$B"
-run_drv() { (cd "$A" && bun run "$SCRATCH/driver.ts" "$1" 2>&1); }   # driver cwd=A（server cwd≠工作区根）
+run_drv() { (cd "$A" && bun run "$SCRATCH/driver.ts" "$1" 2>&1); } # driver cwd=A（server cwd≠工作区根）
 
-if out="$(run_drv resolve)";     then ok "① 相对路径按 session root 解析（server cwd≠工作区根，无假 FAIL）"; else bad "①: $out"; fi
+if out="$(run_drv resolve)"; then ok "① 相对路径按 session root 解析（server cwd≠工作区根，无假 FAIL）"; else bad "①: $out"; fi
 if out="$(SC_SESSION_SHAPE=directory run_drv scendir)"; then ok "①b session 仅 directory 中间兜底"; else bad "①b: $out"; fi
-if out="$(run_drv failopen)";    then ok "①c session 查询炸回落 cwd（fail-open，路径可辨）"; else bad "①c: $out"; fi
-if out="$(run_drv pysyntax)";    then ok "② 语法坏 .py（input.path）报 python syntax FAIL"; else bad "②: $out"; fi
+if out="$(run_drv failopen)"; then ok "①c session 查询炸回落 cwd（fail-open，路径可辨）"; else bad "①c: $out"; fi
+if out="$(run_drv pysyntax)"; then ok "② 语法坏 .py（input.path）报 python syntax FAIL"; else bad "②: $out"; fi
 if out="$(run_drv pysyntax_fp)"; then ok "②b input.filePath 臂报 python syntax FAIL"; else bad "②b: $out"; fi
-if out="$(run_drv writetool)";   then ok "②c write 工具事件（args.path）进检查"; else bad "②c: $out"; fi
-if out="$(run_drv shsyntax)";    then ok "③a bash -n 语法错报 FAIL"; else bad "③a: $out"; fi
-if out="$(run_drv pybom)";       then ok "③a2 UTF-8 BOM .py 不假 FAIL（utf-8-sig）"; else bad "③a2: $out"; fi
+if out="$(run_drv writetool)"; then ok "②c write 工具事件（args.path）进检查"; else bad "②c: $out"; fi
+if out="$(run_drv shsyntax)"; then ok "③a bash -n 语法错报 FAIL"; else bad "③a: $out"; fi
+if out="$(run_drv pybom)"; then ok "③a2 UTF-8 BOM .py 不假 FAIL（utf-8-sig）"; else bad "③a2: $out"; fi
 
 # ③ 非零即 FAIL 语义用假 shellcheck 钉死（不依赖真工具版本行为）；真工具在场再加测 -S warning 分级
 # ⑩ EXE001 emission（SC_FAKE_EXE=1）同法钉 hint 语义——本机 shellcheck 0.9 对无 exec 位夹具恒 rc=0 不发 EXE 码（2026-12-16 实测）
-FAKEBIN="$SCRATCH/fakebin"; mkdir -p "$FAKEBIN"
-printf '#!/usr/bin/env bash\n[ "$SC_FAKE_EXE" = 1 ] && printf %%s "exe001.sh:1:1: warning: Script has a shebang but no executable bits... [EXE001]\\n" >&2\nexit "$SC_FAKE_EXIT"\n' > "$FAKEBIN/shellcheck"; chmod +x "$FAKEBIN/shellcheck"
+FAKEBIN="$SCRATCH/fakebin"
+mkdir -p "$FAKEBIN"
+printf '#!/usr/bin/env bash\n[ "$SC_FAKE_EXE" = 1 ] && printf %%s "exe001.sh:1:1: warning: Script has a shebang but no executable bits... [EXE001]\\n" >&2\nexit "$SC_FAKE_EXIT"\n' >"$FAKEBIN/shellcheck"
+chmod +x "$FAKEBIN/shellcheck"
 # ⑤b 竞态假件（终闸 B 册 F1/F2）：cc 两行缺文件形态／node MODULE_NOT_FOUND——指纹静默臂钉死，FAIL 臂由真件 langs 覆盖
-FAKEBIN2="$SCRATCH/fakebin2"; mkdir -p "$FAKEBIN2"
-cat > "$FAKEBIN2/cc" <<'EOF'
+FAKEBIN2="$SCRATCH/fakebin2"
+mkdir -p "$FAKEBIN2"
+cat >"$FAKEBIN2/cc" <<'EOF'
 #!/usr/bin/env bash
 printf 'gcc: error: %s: No such file or directory\n' "$*" >&2
 printf 'gcc: fatal error: no input files\ncompilation terminated.\n' >&2
 exit 1
 EOF
-cat > "$FAKEBIN2/node" <<'EOF'
+cat >"$FAKEBIN2/node" <<'EOF'
 #!/usr/bin/env bash
 printf 'Error: Cannot find module %s\n' "$*" >&2
 exit 1
@@ -302,48 +324,52 @@ if out="$(SC_FAKE_EXIT=2 PATH="$FAKEBIN:$PATH" run_drv shellcheck2)"; then ok "�
 if out="$(SC_FAKE_EXIT=1 PATH="$FAKEBIN:$PATH" run_drv shellcheck1)"; then ok "③b2 shellcheck exit 1 报 FAIL（假 binary 钉二钉语义）"; else bad "③b2: $out"; fi
 if out="$(SC_FAKE_EXIT=0 PATH="$FAKEBIN:$PATH" run_drv shellcheck0)"; then ok "③c shellcheck exit 0 静默（假 binary 钉语义）"; else bad "③c: $out"; fi
 if command -v shellcheck >/dev/null 2>&1; then
-  if out="$(run_drv shellcheckreal)"; then ok "③d 真 shellcheck -S warning：info（SC2086）静默＋warning（SC2034）FAIL"; else bad "③d: $out"; fi
+    if out="$(run_drv shellcheckreal)"; then ok "③d 真 shellcheck -S warning：info（SC2086）静默＋warning（SC2034）FAIL"; else bad "③d: $out"; fi
 else
-  ok "③d 真 shellcheck 缺失，skip"
+    ok "③d 真 shellcheck 缺失，skip"
 fi
 if command -v ruff >/dev/null 2>&1; then
-  if out="$(run_drv ruff)"; then ok "③e ruff 违规报 FAIL＋干净 .py 静默"; else bad "③e: $out"; fi
+    if out="$(run_drv ruff)"; then ok "③e ruff 违规报 FAIL＋干净 .py 静默"; else bad "③e: $out"; fi
 else
-  ok "③e ruff 缺失，skip"
+    ok "③e ruff 缺失，skip"
 fi
 
 # ⑤/⑥ 七语言层（2026-12-15 扩展）：bun 已由顶部门控保证，node 与 cc 族任一在位才跑 langs；nolang 用 stubbin symlink PATH 去 node/bun/cc 族（bun driver 钉绝对路径，沿 install_sandbox §7 先例）
 if command -v node >/dev/null 2>&1 && { command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1; }; then
-  if out="$(run_drv langs)"; then ok "⑤ 七层好夹具静默＋坏夹具 FAIL（含缺模块 import/缺 include 降噪/嵌套伴生/synerr 前置）"; else bad "⑤: $out"; fi
+    if out="$(run_drv langs)"; then ok "⑤ 七层好夹具静默＋坏夹具 FAIL（含缺模块 import/缺 include 降噪/嵌套伴生/synerr 前置）"; else bad "⑤: $out"; fi
 else
-  ok "⑤ node 或 cc 族缺失，skip"
+    ok "⑤ node 或 cc 族缺失，skip"
 fi
-STUBBIN="$SCRATCH/stubbin"; mkdir -p "$STUBBIN"
+STUBBIN="$SCRATCH/stubbin"
+mkdir -p "$STUBBIN"
 for t in bash shellcheck python3; do command -v "$t" >/dev/null 2>&1 && ln -s "$(command -v "$t")" "$STUBBIN/$t"; done
 if out="$(cd "$A" && PATH="$STUBBIN" "$(command -v bun)" run "$SCRATCH/driver.ts" nolang 2>&1)"; then ok "⑥ probe 全缺（stubbin）：.mjs/.ts/.c/.cpp 静默＋.sh/.py 照常＋闸不崩"; else bad "⑥: $out"; fi
 if out="$(PATH="$FAKEBIN2:$PATH" run_drv race)"; then ok "⑤b 假件钉竞态静默（gcc 两行缺文件形态＋node MODULE_NOT_FOUND）"; else bad "⑤b: $out"; fi
 
 # ⑦/⑧ ccdb 臂＋⑨/⑩/⑪ 反射去重（ag-131f66）：⑦b 裸跑对照＝base 降噪静默的必红证据（缺 include fatal 领头）
 if command -v node >/dev/null 2>&1 && { command -v c++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || command -v clang++ >/dev/null 2>&1; }; then
-  bare="$(cd "$CCDB" && for c in c++ g++ clang++; do command -v "$c" >/dev/null 2>&1 || continue; "$c" -fsyntax-only src/proj.cpp 2>&1; break; done || true)"
-  case "$bare" in *"No such file or directory"*) ok "⑦b 裸跑对照：缺 include fatal 领头（base 必红证据，断言2 对比臂）";; *) bad "⑦b: 裸跑对照未现缺 include 指纹: $bare";; esac
-  export SC_CCDB="$CCDB" SC_CCEMPTY="$CCEMPTY"
-  if out="$(run_drv ccdb)"; then ok "⑦ ccdb 条目真语法错 FAIL 无指纹＋flags 生效＋无条目借同目录邻居"; else bad "⑦: $out"; fi
-  if out="$(run_drv ccdb2)"; then ok "⑫⑬ 两段式 -D 值保留＋邻居仅借 flags 不借编译器"; else bad "⑫⑬: $out"; fi
-  if out="$(run_drv ccdbEmpty)"; then ok "⑧ 全无条目库回退裸跑照报（.c）"; else bad "⑧: $out"; fi
+    bare="$(cd "$CCDB" && for c in c++ g++ clang++; do
+        command -v "$c" >/dev/null 2>&1 || continue
+        "$c" -fsyntax-only src/proj.cpp 2>&1; break
+    done || true)"
+    case "$bare" in *"No such file or directory"*) ok "⑦b 裸跑对照：缺 include fatal 领头（base 必红证据，断言2 对比臂）" ;; *) bad "⑦b: 裸跑对照未现缺 include 指纹: $bare" ;; esac
+    export SC_CCDB="$CCDB" SC_CCEMPTY="$CCEMPTY"
+    if out="$(run_drv ccdb)"; then ok "⑦ ccdb 条目真语法错 FAIL 无指纹＋flags 生效＋无条目借同目录邻居"; else bad "⑦: $out"; fi
+    if out="$(run_drv ccdb2)"; then ok "⑫⑬ 两段式 -D 值保留＋邻居仅借 flags 不借编译器"; else bad "⑫⑬: $out"; fi
+    if out="$(run_drv ccdbEmpty)"; then ok "⑧ 全无条目库回退裸跑照报（.c）"; else bad "⑧: $out"; fi
 else
-  ok "⑦⑧ c++ 族缺失，skip"
+    ok "⑦⑧ c++ 族缺失，skip"
 fi
 if command -v ruff >/dev/null 2>&1; then
-  if out="$(run_drv dedupRuff)"; then ok "⑪ ruff 首报含 --fix hint＋同指纹第二次去重"; else bad "⑪: $out"; fi
+    if out="$(run_drv dedupRuff)"; then ok "⑪ ruff 首报含 --fix hint＋同指纹第二次去重"; else bad "⑪: $out"; fi
 else
-  ok "⑪ ruff 缺失，skip"
+    ok "⑪ ruff 缺失，skip"
 fi
 if out="$(SC_FAKE_EXE=1 SC_FAKE_EXIT=1 PATH="$FAKEBIN:$PATH" run_drv exeHint)"; then ok "⑩ EXE001 首报附 chmod hint＋同指纹去重（假 binary 钉语义）"; else bad "⑩: $out"; fi
 if command -v shellcheck >/dev/null 2>&1; then
-  if out="$(run_drv dedupSh)"; then ok "⑨ shellcheck 去重（二写零后缀／修复静默／复写复位再报）＋bash 臂同款"; else bad "⑨: $out"; fi
+    if out="$(run_drv dedupSh)"; then ok "⑨ shellcheck 去重（二写零后缀／修复静默／复写复位再报）＋bash 臂同款"; else bad "⑨: $out"; fi
 else
-  ok "⑨ 真 shellcheck 缺失，skip"
+    ok "⑨ 真 shellcheck 缺失，skip"
 fi
 
 # ⑭/⑮ 工程条件臂＋shfmt 格式臂（stub PATH 注入无条件跑；真 shfmt 附加断言沿 ③d 条件跑先例——SC_HAS_REAL_SHFMT 门控在 driver 内）

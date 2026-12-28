@@ -11,14 +11,23 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="${GIT_GUARD_PLUGIN:-$ROOT/git-guard/adapters/opencode/git-guard.ts}"
-command -v bun >/dev/null 2>&1 || { echo "git-guard-selftest: bun unavailable, abort"; exit 127; }
+command -v bun >/dev/null 2>&1 || {
+    echo "git-guard-selftest: bun unavailable, abort"; exit 127
+}
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/git-guard-selftest.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
-PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 
-cat > "$SCRATCH/behavior.ts" <<EOF
+cat >"$SCRATCH/behavior.ts" <<EOF
 let cb: any = null;
 const ctx: any = {
   tool: { hook: (ev: string, f: any) => { if (ev === "execute.before") cb = f; } },
@@ -108,13 +117,13 @@ cleanup();
 console.log("behavior-ok");
 EOF
 if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
-  ok "加载＋线性历史/worktree 矩阵（值参、--no-rebase token、复合命令切片、裸 merge）＋非 shell 不拦"
-  echo "$out" | grep -q "hint-ok" && ok "kill switch hint names service-level exemption" || bad "kill switch hint 未指服务级豁免: $out"
+    ok "加载＋线性历史/worktree 矩阵（值参、--no-rebase token、复合命令切片、裸 merge）＋非 shell 不拦"
+    echo "$out" | grep -q "hint-ok" && ok "kill switch hint names service-level exemption" || bad "kill switch hint 未指服务级豁免: $out"
 else
-  bad "行为断言失败: $out"
+    bad "行为断言失败: $out"
 fi
 
-cat > "$SCRATCH/off.ts" <<EOF
+cat >"$SCRATCH/off.ts" <<EOF
 process.env.GIT_GUARD_OFF = "1";
 const ctx: any = { tool: { hook: () => { console.error("hook registered under GIT_GUARD_OFF=1"); process.exit(1); } } };
 const m = await import("$PLUGIN");
@@ -128,16 +137,17 @@ export GIT_GUARD_IDLE_MIN_S=0
 export GIT_GUARD_NUDGE_COOLDOWN_S=0
 MAIN="$SCRATCH/main"
 git init -q "$MAIN" && git -C "$MAIN" config user.email t@t && git -C "$MAIN" config user.name t
-echo r > "$MAIN/README.md" && git -C "$MAIN" add README.md && git -C "$MAIN" commit -q -m "chore: init"
-W1="$SCRATCH/main__wt-feat-a__01010101"; W2="$SCRATCH/main__wt-fix-b__01010102"
+echo r >"$MAIN/README.md" && git -C "$MAIN" add README.md && git -C "$MAIN" commit -q -m "chore: init"
+W1="$SCRATCH/main__wt-feat-a__01010101"
+W2="$SCRATCH/main__wt-fix-b__01010102"
 git -C "$MAIN" worktree add "$W1" -b wt/a -q
 git -C "$MAIN" worktree add "$W2" -b wt/b -q
-echo a > "$W1/a.txt" && git -C "$W1" add a.txt && git -C "$W1" commit -q -m "feat: a"
+echo a >"$W1/a.txt" && git -C "$W1" add a.txt && git -C "$W1" commit -q -m "feat: a"
 git -C "$MAIN" merge --squash wt/a -q && git -C "$MAIN" commit -q -m "feat: squash a"
-mkdir -p "$W1/.review-loop" && echo e > "$W1/.review-loop/e.md"   # 纯噪声脏：不拦自动清
-echo dirty > "$W2/dirty.txt"                                       # 真脏：nudge 不清
+mkdir -p "$W1/.review-loop" && echo e >"$W1/.review-loop/e.md" # 纯噪声脏：不拦自动清
+echo dirty >"$W2/dirty.txt"                                    # 真脏：nudge 不清
 
-cat > "$SCRATCH/janitor.ts" <<EOF
+cat >"$SCRATCH/janitor.ts" <<EOF
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const poll = async (f: () => boolean, ms = 5000) => {
   const end = Date.now() + ms;
@@ -186,25 +196,29 @@ cleanup();
 console.log("janitor-ok");
 EOF
 if out="$(bun run "$SCRATCH/janitor.ts" 2>&1)"; then
-  ok "janitor：绿态（纯噪声脏）自动 remove+branch -D，真脏 nudge 不清不动分支"
+    ok "janitor：绿态（纯噪声脏）自动 remove+branch -D，真脏 nudge 不清不动分支"
 else
-  bad "janitor 断言失败: $out"
+    bad "janitor 断言失败: $out"
 fi
 
 ADDREPO="$SCRATCH/addrepo"
 git init -q "$ADDREPO" && git -C "$ADDREPO" config user.email t@t && git -C "$ADDREPO" config user.name t
-printf '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> feat\n' > "$ADDREPO/conflict.txt"
-echo clean > "$ADDREPO/clean.txt"; printf 'Title\n=======\n\nsection\n' > "$ADDREPO/separator.md"
-printf '<<<<<<< HEAD\npartial\n=======\n' > "$ADDREPO/fossil.txt"
+printf '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> feat\n' >"$ADDREPO/conflict.txt"
+echo clean >"$ADDREPO/clean.txt"
+printf 'Title\n=======\n\nsection\n' >"$ADDREPO/separator.md"
+printf '<<<<<<< HEAD\npartial\n=======\n' >"$ADDREPO/fossil.txt"
 
 # cd 前缀锚夹具（ag-276e7d）：B 仓含三标记 conflict.txt；会话锚仓 CDREPO 无标记——
 # cd 后的 BLOCK 只能来自 B 仓文件，证明锚随 cd 移动而非停在会话目录
-BREPO="$SCRATCH/brepo"; mkdir -p "$BREPO"
-printf '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> feat\n' > "$BREPO/conflict.txt"
-CDREPO="$SCRATCH/cleanrepo"; mkdir -p "$CDREPO"; echo x > "$CDREPO/other.txt"
-export GIT_GUARD_DEBUG=1  # 对照用例须证 anchor-miss 盲区可观测
+BREPO="$SCRATCH/brepo"
+mkdir -p "$BREPO"
+printf '<<<<<<< HEAD\ncurrent\n=======\nincoming\n>>>>>>> feat\n' >"$BREPO/conflict.txt"
+CDREPO="$SCRATCH/cleanrepo"
+mkdir -p "$CDREPO"
+echo x >"$CDREPO/other.txt"
+export GIT_GUARD_DEBUG=1 # 对照用例须证 anchor-miss 盲区可观测
 
-cat > "$SCRATCH/addgate.ts" <<EOF
+cat >"$SCRATCH/addgate.ts" <<EOF
 let cb: any = null;
 let sess = "$ADDREPO";  // 会话目录可切换：cd 锚用例切到无标记仓
 const ctx: any = {
@@ -235,17 +249,20 @@ for (const [name, f] of cases) await f().then(() => console.log("CASE " + name +
 cleanup(); console.log("addgate-ok");
 EOF
 if out="$(bun run "$SCRATCH/addgate.ts" 2>&1)"; then
-  addok() { echo "$out" | grep -q "CASE $1 PASS" && ok "$2" || bad "$2 未过: $out"; }
-  addok a "blocks git add of conflict-marker files（三标记拦＋行号拒因＋git add . 全扫描拦）"
-  echo "$out" | grep -q "CASE b PASS" && echo "$out" | grep -q "CASE f PASS" && ok "b/f：干净文件放行＋非 git add 命令不受影响" || bad "b/f 未过: $out"
-  addok c "c：仅 ======= 分隔行（setext/RST）放行"
-  addok d "d：部分化石（<<<+===，无 >>>）拦"
-  addok cd "resolves add anchor from cd prefix"
-  grep -q "anchor-miss $CDREPO/conflict.txt" "${TMPDIR:-/tmp}/opencode/git-guard/guard-debug.log" 2>/dev/null \
-    && ok "anchor-miss dbg：对照用例锚落空路径落日志可观测" || bad "anchor-miss dbg 未落盘"
-else bad "add 闸断言失败: $out"
+    addok() { echo "$out" | grep -q "CASE $1 PASS" && ok "$2" || bad "$2 未过: $out"; }
+    addok a "blocks git add of conflict-marker files（三标记拦＋行号拒因＋git add . 全扫描拦）"
+    echo "$out" | grep -q "CASE b PASS" && echo "$out" | grep -q "CASE f PASS" && ok "b/f：干净文件放行＋非 git add 命令不受影响" || bad "b/f 未过: $out"
+    addok c "c：仅 ======= 分隔行（setext/RST）放行"
+    addok d "d：部分化石（<<<+===，无 >>>）拦"
+    addok cd "resolves add anchor from cd prefix"
+    grep -q "anchor-miss $CDREPO/conflict.txt" "${TMPDIR:-/tmp}/opencode/git-guard/guard-debug.log" 2>/dev/null &&
+        ok "anchor-miss dbg：对照用例锚落空路径落日志可观测" || bad "anchor-miss dbg 未落盘"
+else
+    bad "add 闸断言失败: $out"
 fi
 if GIT_GUARD_OFF=1 bun -e 'const ctx = { tool: { hook: () => process.exit(1) } }; const m = await import("'"$PLUGIN"'"); m.default.setup(ctx);' >/dev/null 2>&1; then ok "e：GIT_GUARD_OFF=1 → 零 hook 全放行"; else bad "e kill switch 失效"; fi
 
 echo "----------------------------------------"
-[ "$FAIL" -eq 0 ] && echo "all $PASS cases passed" || { echo "pass=$PASS fail=$FAIL"; exit 1; }
+[ "$FAIL" -eq 0 ] && echo "all $PASS cases passed" || {
+    echo "pass=$PASS fail=$FAIL"; exit 1
+}

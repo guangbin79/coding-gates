@@ -7,25 +7,35 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/req-gate/req-gate-enforcer.ts"
-command -v bun >/dev/null 2>&1 || { echo "req-gate-path-selftest: bun unavailable, abort"; exit 127; }
+command -v bun >/dev/null 2>&1 || {
+    echo "req-gate-path-selftest: bun unavailable, abort"; exit 127
+}
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/req-gate-selftest.XXXXXX")"
-TMPROOT="${TMPDIR:-/tmp}"; TMPROOT="${TMPROOT%/}"
+TMPROOT="${TMPDIR:-/tmp}"
+TMPROOT="${TMPROOT%/}"
 SID="ses_selftest$(date +%s)_$$" # 每次运行唯一 SID：免并发/残留互毒（记录落机器共享 tmp）
 # trap 清场（路径须与 behavior.ts 写入的 "$SID.md" 一致）
 trap 'rm -rf "$SCRATCH" "$TMPROOT/opencode/req-gate/$SID.md"' EXIT
-PASS=0; FAIL=0
-ok()  { PASS=$((PASS+1)); echo "ok: $1"; }
-bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+PASS=0
+FAIL=0
+ok() {
+    PASS=$((PASS + 1))
+    echo "ok: $1"
+}
+bad() {
+    FAIL=$((FAIL + 1))
+    echo "FAIL: $1"
+}
 
 # ① 加载
-cat > "$SCRATCH/load.ts" <<EOF
+cat >"$SCRATCH/load.ts" <<EOF
 const m = await import("$PLUGIN");
 if (m.default?.id !== "req-gate-enforcer") { console.error("bad default export"); process.exit(1); }
 EOF
 if bun run "$SCRATCH/load.ts" >/dev/null 2>&1; then ok "插件可加载（bun import，default export）"; else bad "插件加载失败"; fi
 
 # ②③ 行为：假 ctx 捕获 execute.before 回调，直接驱动三态
-cat > "$SCRATCH/behavior.ts" <<EOF
+cat >"$SCRATCH/behavior.ts" <<EOF
 import { mkdirSync, writeFileSync } from "node:fs";
 const DIR = "$SCRATCH/repo";
 const SID = "$SID";
@@ -72,22 +82,22 @@ try { await call("src/a.ts"); } catch { console.error("still blocked with record
 console.log("behavior-ok");
 EOF
 if out="$(bun run "$SCRATCH/behavior.ts" 2>&1)"; then
-  ok "豁免三目录（.omo/.req-gate/tmp 快检目录）＋无记录 BLOCK→写 tmp 记录 PASS"
+    ok "豁免三目录（.omo/.req-gate/tmp 快检目录）＋无记录 BLOCK→写 tmp 记录 PASS"
 else
-  bad "行为断言失败: $out"
+    bad "行为断言失败: $out"
 fi
 
 # ④ 源面：功能性仓内状态路径（.omo 与退役 .req-gate）不得残留
 if grep -nE '\$\{dir\}/\.(omo|req-gate)|\.(omo|req-gate)/req-gate/' "$PLUGIN" >/dev/null 2>&1; then
-  bad "插件源残留功能性仓内状态路径: $(grep -nE '\$\{dir\}/\.(omo|req-gate)|\.(omo|req-gate)/req-gate/' "$PLUGIN")"
+    bad "插件源残留功能性仓内状态路径: $(grep -nE '\$\{dir\}/\.(omo|req-gate)|\.(omo|req-gate)/req-gate/' "$PLUGIN")"
 else
-  ok "插件源无功能性仓内状态路径残留（.omo/.req-gate 仅存豁免分支）"
+    ok "插件源无功能性仓内状态路径残留（.omo/.req-gate 仅存豁免分支）"
 fi
-if grep -q 'TMPDIR' "$PLUGIN" && grep -q 'opencode/req-gate' "$PLUGIN" \
-   && grep -q 'RECORD_DIR}/\${id}\.md' "$PLUGIN" && grep -q 'RECORD_DIR}/gate-debug\.log' "$PLUGIN"; then
-  ok "tmp 快检路径 <TMPDIR>/opencode/req-gate/<sid>.md 与 gate-debug.log 就位"
+if grep -q 'TMPDIR' "$PLUGIN" && grep -q 'opencode/req-gate' "$PLUGIN" &&
+    grep -q 'RECORD_DIR}/\${id}\.md' "$PLUGIN" && grep -q 'RECORD_DIR}/gate-debug\.log' "$PLUGIN"; then
+    ok "tmp 快检路径 <TMPDIR>/opencode/req-gate/<sid>.md 与 gate-debug.log 就位"
 else
-  bad "tmp 新路径未就位"
+    bad "tmp 新路径未就位"
 fi
 
 echo "----------------------------------------"
