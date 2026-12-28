@@ -261,6 +261,26 @@ if points_into_repo "$SBXREPO/.git/hooks/pre-commit"; then
 else
     fail "ts-guard pre-commit 落 .git/hooks 且指向本仓: $SBXREPO/.git/hooks/pre-commit"
 fi
+# 部署可执行位：git find_hook 对非可执行钩子静默跳过＝闸无声 no-op（评审 R1 ⑨⑪）
+if [ -x "$SBXREPO/.git/hooks/pre-commit" ]; then
+    pass
+else
+    fail "ts-guard pre-commit 可执行位: $SBXREPO/.git/hooks/pre-commit"
+fi
+# 幂等重跑（同配置：hooksPath 未设二次重跑，评审 R1 ⑤）
+if HOME="$SBX6" GATES_TS_GUARD_REPO="$SBXREPO" bash "$REPO/install.sh" ts-guard >/dev/null 2>&1; then
+    pass
+else
+    fail "ts-guard 幂等重跑退出 0"
+fi
+# 非 git 仓 fail-open：GATES_TS_GUARD_REPO 指非仓目录 → 退出 0＋提示（评审 R1 ⑤可选臂）
+out="$(HOME="$SBX6" GATES_TS_GUARD_REPO="$SBX6" bash "$REPO/install.sh" ts-guard 2>&1)"
+rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '非 git 仓'; then
+    pass
+else
+    fail "ts-guard 非 git 仓 fail-open (rc=$rc)"
+fi
 # hooksPath 已设形态：进其目录链（review-loop ensureHooks 自配 review-loop/hooks 共存形态同构）
 git -C "$SBXREPO" config core.hooksPath chainedhooks
 if HOME="$SBX6" GATES_TS_GUARD_REPO="$SBXREPO" bash "$REPO/install.sh" ts-guard >/dev/null 2>&1 &&

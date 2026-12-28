@@ -88,7 +88,7 @@ const worktreePathFromAdd = (t) => {
 // 缺 name（无实参＝工具生成名必非公式，确定违规）；纯提及（无调用点）同按 none 拦（fail-close）
 const wtCreateNamesOf = (code) => {
   const text = String(code ?? "");
-  const out: string[] = [];
+  const out: ({ kind: "lit"; name: string } | { kind: "ind" } | { kind: "none" })[] = [];
   const re = /worktree_create\s*\(/g;
   // biome-ignore lint/suspicious/noAssignInExpressions: regex exec 迭代惯用法（终止条件即取值）
   for (let m: RegExpExecArray | null; (m = re.exec(text)); ) {

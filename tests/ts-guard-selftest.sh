@@ -7,6 +7,9 @@ HOOK="$ROOT/ts-guard/pre-commit"
 command -v bun >/dev/null 2>&1 || {
     echo "ts-guard-selftest: bun unavailable, abort"; exit 127
 }
+command -v git >/dev/null 2>&1 || {
+    echo "ts-guard-selftest: git unavailable, abort"; exit 127
+}
 [ -f "$HOOK" ] || {
     echo "ts-guard-selftest: 钩子源缺失 $HOOK"; exit 1
 }
@@ -35,10 +38,12 @@ mkrepo() {
 
 # ---- 断言①：clean check 放行（rc=0）----
 mkrepo "$SCRATCH/clean" "true"
-if (cd "$SCRATCH/clean" && bash "$HOOK") >/dev/null 2>&1; then
+out="$(cd "$SCRATCH/clean" && bash "$HOOK" 2>&1)"
+rc=$?
+if [ "$rc" -eq 0 ]; then
     ok "clean check 放行"
 else
-    bad "clean check 放行"
+    bad "clean check 放行（rc=$rc out=[$out]）"
 fi
 
 # ---- 断言②：dirty check 阻断（rc≠0＋check 尾部输出可见）----
@@ -60,6 +65,17 @@ if [ "$rc" -eq 0 ] && [[ "$out" == *"fail-open"* ]]; then
     ok "缺件 fail-open（rc=0＋stderr 提示在场）"
 else
     bad "缺件 fail-open（rc=$rc out=[$out]）"
+fi
+
+# 断言③加固：无 check script 臂（package.json 去掉 check 键 → fail-open；评审 R1 ③）
+mkrepo "$SCRATCH/noscript" "true"
+printf '{"name":"fx","private":true}\n' >"$SCRATCH/noscript/package.json" # 无 check 键
+out="$(cd "$SCRATCH/noscript" && bash "$HOOK" 2>&1)"
+rc=$?
+if [ "$rc" -eq 0 ] && [[ "$out" == *"fail-open"* ]]; then
+    ok "无 check script fail-open"
+else
+    bad "无 check script fail-open（rc=$rc out=[$out]）"
 fi
 
 echo "passed=$PASS failed=$FAIL"

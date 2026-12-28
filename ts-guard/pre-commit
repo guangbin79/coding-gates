@@ -7,10 +7,10 @@
 # 信任边界：本钩子跑的是本仓作者自有 node_modules（bun run check 经 package.json scripts），属可信
 # 自有仓面——与 syntax-check 工程条件臂 PATH-only（防任意用户仓内容经全局 hook 注入执行）是两个模型，
 # 详见 docs/agents/knowledge/modules/toolchain.md。
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-cd "$root" || exit 0
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0 # 行内理由：2>/dev/null 只压非仓诊断（钩子经 git 调用恒在仓内；smoke 误用无 git 上下文属调用方环境问题，静默 fail-open）
+cd "$root" || exit 0                                          # 行内理由：toplevel 已解析成功 cd 不可能失败；防御直调者传并发改目录的时序，静默 fail-open
 if ! command -v bun >/dev/null 2>&1 ||
-    ! grep -q '"check"[[:space:]]*:' package.json 2>/dev/null ||
+    ! bun -e 'const p=JSON.parse(require("fs").readFileSync("package.json","utf8"));process.exit(p.scripts&&p.scripts.check?0:1)' 2>/dev/null || # 精确探 scripts.check（grep 全文件扫会命中 scripts 外的 "check" 键→无脚本却过闸→bun run 报 script not found 阻塞，违 fail-open 契约，评审 R1）；bun 在场是本行前提，JSON 坏/缺文件同判缺件；2>/dev/null 压 eval 诊断（行内理由：缺件判定走分支提示）
     [ ! -f node_modules/.bin/tsc ] || [ ! -f node_modules/.bin/biome ]; then
     echo "ts-guard: 缺件（bun／package.json check script／node_modules tsc·biome）——fail-open 放行" >&2
     exit 0

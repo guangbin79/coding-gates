@@ -351,14 +351,15 @@ ts-guard)
     # 未设＝缺省 .git/hooks（容忍后被 hooksPath claim 遮蔽）。link() 守卫拒绝覆盖异源 pre-commit。
     # GATES_TS_GUARD_REPO 指沙箱仓（install_sandbox 专用；缺省 $REPO）。
     hooksrepo="${GATES_TS_GUARD_REPO:-$REPO}"
-    hooksdir="$(git -C "$hooksrepo" rev-parse --git-path hooks 2>/dev/null || true)"
+    hooksdir="$(git -C "$hooksrepo" rev-parse --git-path hooks 2>/dev/null || true)" # 行内理由：非 git 仓（含 git 本体缺失 rc127／dubious ownership rc128）同落空串走下方 fail-open 分支只提示不拦截——部署面无 git 环境不因安装器退出非零
     if [ -z "$hooksdir" ]; then
         echo "提示：$hooksrepo 非 git 仓——ts-guard pre-commit 未部署" >&2 || true
     else
         case "$hooksdir" in /*) ;; *) hooksdir="$hooksrepo/$hooksdir" ;; esac # rev-parse 相对输出按 toplevel 归一（与 git 相对 hooksPath 语义一致）
         mkdir -p "$hooksdir"
         link "$hooksdir/pre-commit" "$REPO/ts-guard/pre-commit"
-        echo "提示：ts-guard pre-commit 已部署（$hooksdir/pre-commit → 本仓组件；缺件 fail-open，bun run check 失败阻塞 commit）" >&2 || true
+        [ -x "$hooksdir/pre-commit" ] || echo "提示：$REPO/ts-guard/pre-commit 缺可执行位——git find_hook 按缺席静默跳过，闸无声 no-op（chmod +x 源文件后重跑）" >&2 || true # 行内理由：link 只建链，生效执行位随仓内源文件，显式探测防静默 no-op（probe() 拒非可执行占位同款纪律）；|| true 保 hint 不改退出码
+        echo "提示：ts-guard pre-commit 已部署（$hooksdir/pre-commit → 本仓组件；缺件 fail-open，bun run check 失败阻塞 commit）" >&2 || true                        # 行内理由：stderr 写失败（2>&-）不改安装器退出码（deps_hint 同款守卫）
     fi
     ;;
 *) usage ;;
