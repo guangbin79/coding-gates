@@ -248,5 +248,37 @@ else
     fail "ocr-lint-rules 异源目标拒绝覆盖 (rc=$rc)"
 fi
 
+# ---- 9. ts-guard 沙箱仓部署：hooksPath 未设落 .git/hooks；已设进其目录链；异源拒绝；幂等 ----
+SBXREPO="$SBX6/ts-guard-repo"
+git init -q "$SBXREPO"
+if HOME="$SBX6" GATES_TS_GUARD_REPO="$SBXREPO" bash "$REPO/install.sh" ts-guard >/dev/null 2>&1; then
+    pass
+else
+    fail "ts-guard install 退出 0"
+fi
+if points_into_repo "$SBXREPO/.git/hooks/pre-commit"; then
+    pass
+else
+    fail "ts-guard pre-commit 落 .git/hooks 且指向本仓: $SBXREPO/.git/hooks/pre-commit"
+fi
+# hooksPath 已设形态：进其目录链（review-loop ensureHooks 自配 review-loop/hooks 共存形态同构）
+git -C "$SBXREPO" config core.hooksPath chainedhooks
+if HOME="$SBX6" GATES_TS_GUARD_REPO="$SBXREPO" bash "$REPO/install.sh" ts-guard >/dev/null 2>&1 &&
+    points_into_repo "$SBXREPO/chainedhooks/pre-commit"; then
+    pass
+else
+    fail "ts-guard hooksPath 已设进目录链: $SBXREPO/chainedhooks/pre-commit"
+fi
+# 异源 pre-commit 保全：清本仓链接落异源文件 → 退出 1 且输出含拒绝覆盖
+rm -f "$SBXREPO/chainedhooks/pre-commit"
+echo foreign >"$SBXREPO/chainedhooks/pre-commit"
+out="$(HOME="$SBX6" GATES_TS_GUARD_REPO="$SBXREPO" bash "$REPO/install.sh" ts-guard 2>&1)"
+rc=$?
+if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '拒绝覆盖'; then
+    pass
+else
+    fail "ts-guard 异源 pre-commit 拒绝覆盖 (rc=$rc)"
+fi
+
 echo "passed=$passed failed=$failed"
 [ "$failed" -eq 0 ]

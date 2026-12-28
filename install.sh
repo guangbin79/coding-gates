@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — coding-gates 开发闸安装器（18 目标）：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify
+# install.sh — coding-gates 开发闸安装器（19 目标）：./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify | ts-guard
 # 各目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin；ocr-lint-rules 另部署评审规则进 ~/.opencodereview。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify" >&2
+    echo "usage: ./install.sh req-gate | review-loop | goal-gate | recall-check | genfile-guard | git-guard | settle-auto | agents-md-guard | silicon-guard | syntax-check | ocr-queue-gate | ocr-queued | ocr-lint-rules | batch-edit | config-restart-nudge | wt-new | gy-worktree-strategy | formal-verify | ts-guard" >&2
     exit 1
 }
 
@@ -344,6 +344,22 @@ formal-verify)
     link "$SKILLS/formal-verify" "$REPO/formal-verify/opencode"
     link "$BIN/formal-verify" "$REPO/formal-verify/opencode/formal-verify.sh"
     fv_hint
+    ;;
+ts-guard)
+    # 部署面只落 coding-gates 自身：pre-commit 进 core.hooksPath 目录链（已设如 review-loop
+    # ensureHooks 自配的 review-loop/hooks 时进其目录共存，不动 post-commit stamping），
+    # 未设＝缺省 .git/hooks（容忍后被 hooksPath claim 遮蔽）。link() 守卫拒绝覆盖异源 pre-commit。
+    # GATES_TS_GUARD_REPO 指沙箱仓（install_sandbox 专用；缺省 $REPO）。
+    hooksrepo="${GATES_TS_GUARD_REPO:-$REPO}"
+    hooksdir="$(git -C "$hooksrepo" rev-parse --git-path hooks 2>/dev/null || true)"
+    if [ -z "$hooksdir" ]; then
+        echo "提示：$hooksrepo 非 git 仓——ts-guard pre-commit 未部署" >&2 || true
+    else
+        case "$hooksdir" in /*) ;; *) hooksdir="$hooksrepo/$hooksdir" ;; esac # rev-parse 相对输出按 toplevel 归一（与 git 相对 hooksPath 语义一致）
+        mkdir -p "$hooksdir"
+        link "$hooksdir/pre-commit" "$REPO/ts-guard/pre-commit"
+        echo "提示：ts-guard pre-commit 已部署（$hooksdir/pre-commit → 本仓组件；缺件 fail-open，bun run check 失败阻塞 commit）" >&2 || true
+    fi
     ;;
 *) usage ;;
 esac

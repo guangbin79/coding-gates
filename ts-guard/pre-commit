@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# ts-guard pre-commit — coding-gates 工程门：commit 前跑 bun run check（tsc --noEmit＋biome check .）
+# 共存契约：core.hooksPath 已设（如 review-loop ensureHooks 自配的 review-loop/hooks）时本钩子部署进
+# 其目录链——与 post-commit stamping 分属不同钩子位互不触碰；未设则落 .git/hooks，容忍后被 hooksPath
+# claim 遮蔽（重跑 ./install.sh ts-guard 重新入链）。异源 pre-commit 由安装器 link() 守卫拒绝覆盖。
+# 缺件 fail-open：缺 bun／package.json check script／node_modules/.bin tsc·biome 任一件即放行（exit 0）。
+# 信任边界：本钩子跑的是本仓作者自有 node_modules（bun run check 经 package.json scripts），属可信
+# 自有仓面——与 syntax-check 工程条件臂 PATH-only（防任意用户仓内容经全局 hook 注入执行）是两个模型，
+# 详见 docs/agents/knowledge/modules/toolchain.md。
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$root" || exit 0
+if ! command -v bun >/dev/null 2>&1 ||
+    ! grep -q '"check"[[:space:]]*:' package.json 2>/dev/null ||
+    [ ! -f node_modules/.bin/tsc ] || [ ! -f node_modules/.bin/biome ]; then
+    echo "ts-guard: 缺件（bun／package.json check script／node_modules tsc·biome）——fail-open 放行" >&2
+    exit 0
+fi
+if ! out="$(bun run check 2>&1)"; then
+    printf '%s\n' "$out" | tail -20 >&2
+    echo "ts-guard: bun run check 失败——commit 阻塞（修绿后重试，或 git commit --no-verify 越闸留痕）" >&2
+    exit 1
+fi
+exit 0
