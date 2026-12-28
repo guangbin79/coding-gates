@@ -83,7 +83,9 @@ const replaceAt = (s: string, i: number, len: number, ins: string) => s.slice(0,
 const lineOf = (content: string, idx: number) => content.slice(0, idx).split("\n").length;
 
 // 单条编辑对一份内存内容应用；返回 {content, line, count} 或 {error}
-const applyOne = (content: string, edit: Edit): { error?: string; content?: string; line?: number } => {
+type ApplyOk = { error?: undefined; content: string; line: number };
+type ApplyErr = { error: string; content?: undefined; line?: undefined };
+const applyOne = (content: string, edit: Edit): ApplyOk | ApplyErr => {
   const oldS = edit.oldString;
   const newS = edit.newString;
   if (typeof oldS !== "string" || oldS === "") return { error: "oldString must be a non-empty string" };
@@ -156,9 +158,12 @@ export default {
       if (!Array.isArray(edits) || edits.length === 0) return "error: edits must be a non-empty array";
       if (edits.length > MAX_EDITS) return `error: too many edits (${edits.length} > ${MAX_EDITS}); split the batch`;
       const failures = [];
-      const groups = new Map(); // abs -> {rel, edits:[{e, idx}], done:[{idx, line}]}
+      const groups = new Map<
+        string,
+        { rel: string; edits: Array<{ e: Edit; idx: number }>; done: Array<{ idx: number; line?: number }> }
+      >(); // abs -> 条目
       for (let idx = 0; idx < edits.length; idx++) {
-        const e = edits[idx];
+        const e = edits[idx]; // 元素 shape 校验在下方守卫内逐项 typeof 检查，模型可控输入不信类型断言
         const tag = `[${idx}]`;
         if (!e || typeof e !== "object" || Array.isArray(e)) {
           failures.push(`${tag} edit must be an object`);
@@ -173,8 +178,12 @@ export default {
           failures.push(`${tag} ${e.path}: path escapes workspace`);
           continue;
         }
-        if (!groups.has(abs)) groups.set(abs, { rel: e.path, edits: [], done: [] });
-        groups.get(abs).edits.push({ e, idx });
+        let g = groups.get(abs);
+        if (!g) {
+          g = { rel: e.path, edits: [], done: [] };
+          groups.set(abs, g);
+        }
+        g.edits.push({ e, idx });
       }
       // 校验阶段（只读）：同文件按序应用进内存，跨组独立；任一失败整批不落盘
       const pending = []; // {abs, content}
@@ -204,12 +213,13 @@ export default {
         let ok = true;
         for (const { e, idx } of g.edits) {
           const r = applyOne(content, e);
-          if (r.error) {
+          if (r.error !== undefined) {
+            // applyOne 错误串恒非空字面量，与原 truthy 判定等价
             failures.push(`[${idx}] ${g.rel}: ${r.error}`);
             ok = false;
             break; // 同文件后序编辑以先前结果为锚，前序失败则后序不可判，如实不评
           }
-          content = r.content as string; // error 路径已在 188 行 break，此处恒有 content
+          content = r.content; // error 路径已 break，此分支 r 恒为 ApplyOk
           g.done.push({ idx, line: r.line });
         }
         if (ok) pending.push({ abs, content });

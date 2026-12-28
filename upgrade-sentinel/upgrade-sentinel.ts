@@ -59,7 +59,7 @@ export default {
           /* 纯提醒：投递失败静默 */
         }
       }
-    })().catch(() => {});
+    })().catch(() => {}); // 订阅/prompt 循环自身崩溃：纯提醒面 fail-open 静默
     return () => controller.abort(); // 热重载换装：宿主调 cleanup 断开旧订阅（config-restart-nudge 同款，防订阅累积）
   },
 };

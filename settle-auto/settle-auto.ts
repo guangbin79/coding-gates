@@ -23,6 +23,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 
 type ToolEvent = { tool?: string; sessionID?: string; input?: Record<string, unknown> };
+type AgentAction = { skill?: string; action?: string; hint?: string };
 type Ctx = {
   tool: { hook(kind: string, fn: (event: ToolEvent) => void | Promise<void>): unknown };
   session: {
@@ -83,7 +84,7 @@ export default {
     // 观测性（2026-12-15 事故）：done 行无条件落盘（原 DEBUG 门控致 202 连败潜伏 4 天无人见）；
     // 失败行区分 rc≠0 / 超时 SIGKILL 并带 stderr 片段（原 err.message 两种形态不可分）。
     const runSettle = (dir: string, sid: string) =>
-      new Promise<{ agent_actions?: unknown } | null>((resolve) => {
+      new Promise<{ agent_actions?: AgentAction[] } | null>((resolve) => {
         const t0 = Date.now();
         execFile(
           SETTLE_CMD,

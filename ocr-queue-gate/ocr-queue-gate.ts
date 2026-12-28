@@ -32,7 +32,7 @@ const dbg = (cwd: string, line: string) => {
   try {
     mkdirSync(join(cwd, ".review-loop"), { recursive: true });
     appendFileSync(join(cwd, ".review-loop", ".ocr-queue-gate.log"), `[${new Date().toISOString()}] ${line}\n`);
-  } catch {}
+  } catch {} // debug 落盘失败静默：观测面绝不反噬主流程
 };
 // 持锁子进程：flock -x <lock> -c 'echo LOCKED; cat >/dev/null'——stdout 握手确认取得；stdin
 // 管道随父亡自动闭→holder 退→锁自释放（util-linux 2.39.3 实弹）；detached+组杀清尽 sh/cat。
@@ -40,7 +40,7 @@ const acquire = () =>
   new Promise<Lock | null>((res) => {
     try {
       mkdirSync(join(homedir(), ".opencodereview"), { recursive: true });
-    } catch {}
+    } catch {} // 锁目录已在/不可建：flock spawn 侧会再报，走 fail-open
     let child: ChildProcess,
       settled = false,
       dead = false;
@@ -71,7 +71,7 @@ const acquire = () =>
             if (!dead)
               try {
                 process.kill(-(child.pid as number), "SIGTERM");
-              } catch {}
+              } catch {} // holder 已退/pid 复用：杀失败不重试（dead 兼防）
           },
         });
     });
@@ -87,7 +87,7 @@ const heartbeat = (cwd: string) => {
       } catch {
         closeSync(openSync(file, "a"));
       }
-    } catch {}
+    } catch {} // 心跳文件建不成（竞态）：下个间隔重试，不阻塞排队
   };
   touch();
   const t = setInterval(touch, HB_MS);
@@ -97,7 +97,7 @@ const heartbeat = (cwd: string) => {
       clearInterval(t);
       try {
         rmSync(file);
-      } catch {}
+      } catch {} // 已被他处清理：幂等
     },
   };
 };

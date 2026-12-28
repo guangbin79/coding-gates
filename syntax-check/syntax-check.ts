@@ -87,7 +87,7 @@ function cFail(out: string) {
 // —— B. 反射去重：同文件＋同违规指纹第二次起不重复报（ag-131f66）——进程内存态，按 file+arm 分键；每次全量置换指纹集＝
 // 指纹消失自动复位（修复后复写同违规会再报）；工具干净退出也复位。指纹取违规形态行（shellcheck SC/EXE 行、ruff 代码/定位行、
 // bash -n 全输出）；无违规形态行（工具错 rc≠0）退整输出单指纹照报不吞
-const seenViol = new Map(); // `${file}\u0000${arm}` → 当前活跃指纹行集
+const seenViol = new Map<string, Set<string>>(); // `${file}\u0000${arm}` → 当前活跃指纹行集
 const violKey = (f: string, a: string) => `${f}\u0000${a}`;
 
 function dedupReport(file: string, arm: string, label: string, out: string, re: RegExp) {
@@ -106,7 +106,7 @@ function dedupReport(file: string, arm: string, label: string, out: string, re: 
 // —— A. C/C++ 编译数据库臂（ag-131f66）——ccdb 缓存按 mtime（进程内存态）；条目路径 realpath 归一化一次比对（禁递归展开
 // symlink 链）；flags 仅留解析相关（-I/-isystem/-include/-D/-std），剥 -o 连值/-c/被检文件；运行走 firstRun，条目编译器领队、
 // 不在位落回 probe 链——10s 预算共享不变；全无条目＝现状裸跑，cFail 口径不动
-const ccdbCache = new Map(); // ccdb 路径 → {mtime, ents:[{real, cc, args}]}
+const ccdbCache = new Map<string, { mtime: number; ents: CcdbEnt[] }>(); // ccdb 路径 → {mtime, ents:[{real, cc, args}]}
 const CC_KEEP = /^-(I|isystem|include|D|std=)/;
 const CC_LEAD = /^(?:[a-z0-9_.+-]+-)?(?:cc|gcc|clang|c\+\+|g\+\+|clang\+\+)(?:-[0-9]+)?$/; // argv[0] 全 token 白名单（禁一切路径形态——repo 内容不得静默决定 hook 内被执程序，R1-C1/R2-B-W1；wrapper 与绝对路径条目弃用落裸跑 flags 兜底；三元组前缀＋-12 版本尾放行版本化/交叉工具链，R2-A/B-S1 防交叉仓静默降级）
 
