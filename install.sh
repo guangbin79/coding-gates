@@ -244,9 +244,9 @@ fw_slice_deploy() {
     mt="$(sed -n 's/^MemTotal:[[:space:]]*\([0-9][0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null | head -n1)"
     case "$mt" in ''|*[!0-9]*) mt=0 ;; esac
     [ ${#mt} -lt 13 ] || mt=0 # 位数封顶同旋钮：畸形巨值防 $(( )) 溢出
-    [ "$mt" -ge 1 ] && bytes=$((mt / 3 * 2 * 1024))
+    [ "$mt" -ge 1 ] && bytes=$((mt * 2048 / 3)) # ⅔×MemTotal×1024＝mt×2048/3（SC2017：除法收尾无 a/b*c 形；mt 已 <13 位封顶，×2048 无溢出，整数除法更精确）
   fi
-  [ "$bytes" -ge 1 ] && sed -i "s/^MemoryMax=.*/MemoryMax=$bytes/" "$d/fw-mem.slice" 2>/dev/null || true # 字节值写进落盘 unit＝持久权威；下方 --runtime set-property 段从 unit 提取（单一权威）自然跟随勿另行硬编码
+  if [ "$bytes" -ge 1 ]; then sed -i "s/^MemoryMax=.*/MemoryMax=$bytes/" "$d/fw-mem.slice" 2>/dev/null || true; fi # 字节值写进落盘 unit＝持久权威；下方 --runtime set-property 段从 unit 提取（单一权威）自然跟随勿另行硬编码（if 形替代 A&&B||C——SC2015）
   if ! systemctl --user daemon-reload >/dev/null 2>&1; then
     echo "提示：systemctl --user daemon-reload 失败（用户 bus 不可用？）——unit 已落盘未加载，运行期 fail-open 直跑（登录会话内重跑 ./install.sh formal-verify 生效）" >&2 || true
     return 0
