@@ -23,6 +23,7 @@ cd coding-gates
 ./install.sh recall-check  # 部署 1 个 symlink
 ./install.sh syntax-check  # 部署 1 个 symlink
 ./install.sh ocr-lint-rules  # 部署 1 个 symlink（ocr 全局评审规则）
+./install.sh ts-guard       # 部署 pre-commit 钩子进本仓（bun run check 门）
 ```
 
 无参/错参打印 usage 退出非零。目标已存在且 `readlink -f` 后不指向本仓时，打印「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」并退出 1——绝不覆盖你已有的工具；指向本仓或不存在的目标则幂等建链；装完重启 opencode（或重载插件）生效。
@@ -77,7 +78,7 @@ cd coding-gates
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 32 项：各目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1、python3/bun 依赖探测缺时仅提示、部署的 ocr 评审规则在沙箱 `HOME` 下可解析（其中四项在 `python3`/`bun`/`ocr` 本体缺席时条件跳过）。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
+沙箱测试在一次性 `HOME`（mktemp）下跑安装器，断言 36 项：各目标部署的 symlink 均落回本仓、重跑幂等、预置异源目标被拒绝且退出 1、python3/bun 依赖探测缺时仅提示、部署的 ocr 评审规则在沙箱 `HOME` 下可解析（其中四项在 `python3`/`bun`/`ocr` 本体缺席时条件跳过）。live e2e 是操作者步骤：部署并重启 opencode service 后跑 `review-loop/e2e/review-loop-e2e.sh`（需 tmux＋真实 opencode serve）。
 
 ## 配置
 

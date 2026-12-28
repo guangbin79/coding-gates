@@ -11,3 +11,5 @@
 - FAIL 落盘语义（ag-6b30f39d-202f76）：6 FAIL 臂完整输出写 <cwd>/.review-loop/formal-verify-<basename≤64字符>-<epoch秒>.log＋判定行尾附「完整输出: <path>」；noclobber 原子开失败重掷 -N 防覆盖（B 册 64 路并行实锤丢内容→原子性修复）；basename 截 64 防 NAME_MAX 恒败；fail-open stderr 单行（子壳压 shell 层重定向诊断）；PASS/SKIP 零写入；index 行同步
 ## [2026-12-28] ingest | syntax-check
 - 工程条件臂＋shfmt 臂＋TS 工具链（ag-6b320eb2-27f1b3）：syntax-check.md 增四教训——工程条件臂放行口径收窄（tsc nearest-config＋只裁被编文件 error 行＋零命中复位静默显式绕整输出兜底）、PATH-only 信任边界（R1-C1 延伸：tsc/biome 仅走 PATH 禁 node_modules/.bin，config 只作发现与 cwd）、ts-tree 夹具隔离＋stub 钉法（tsc stub 恒打印他文件行一石二鸟；shfmt v3.15 parse 错 rc=1 按输出形态判）、欠账台账（biome 规则集空＝渐进开闸／tsc 存量 11 文件精准 exclude／shfmt -i 4 存量欠账任何 .sh 首编即报属预期）；index 行同步
+## [2026-12-28] ingest | toolchain
+- 工具真源迁入＋欠账清偿（ag-6b321943-b89f63）：新建 modules/toolchain.md——检索规则单源（结构化/约束验证优先 ast-grep、纯文本 grep、改写后必须跑测试）＋溯源（2026-12-28 用户裁定全局 AGENTS.md 不放具体工具规则，策略句 ag-6b3217fa 已落地行 25）＋欠账台账（biome 第一档 preset:"recommended" 落点、tsc 阶梯两档实测 112/104 错超池保持 strict:false 记因、shfmt 27 文件清欠完成、PATH-only 与 pre-commit 两信任模型边界）；shfmt 整仓 -i 4 清欠＋biome linter 开闸 20 处修复＋ts-guard pre-commit 新组件（hooksPath 目录链共存形态）＋selftest 三断言＋install.sh 第 19 目标＋components/README 同步；index 行同步

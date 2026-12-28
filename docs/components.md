@@ -56,6 +56,14 @@ The layer/adjudicator table lives in the README. This page records the C/C++ noi
 - **Seed coverage**: code paths only (`.sh`/`.bash`, `.py`, `.ts`/`.mts`/`.cts`) with machine-checkable lint discipline.
 - **Verification**: `ocr rules check <file>`; selftest: `bash tests/ocr-lint-rules-selftest.sh`.
 
+## ts-guard
+
+`ts-guard/pre-commit` — a project-level check gate deployed as a git `pre-commit` hook into **coding-gates itself** (`./install.sh ts-guard`; `GATES_TS_GUARD_REPO` redirects to a sandbox repo for `tests/install_sandbox.sh`). It runs `bun run check` (tsc `--noEmit` + `biome check .`) before each commit and blocks on failure (tail of output to stderr). Missing pieces fail-open with one stderr line (exit 0): no `bun` on PATH, no `check` script in `package.json`, or `node_modules/.bin/tsc`/`biome` not regular files.
+
+- **review-loop coexistence**: the hook deploys into the directory chain of `core.hooksPath` (resolved via `git rev-parse --git-path hooks`, relative output normalized against the repo top — same semantics as git's own relative hooksPath). When review-loop's `ensureHooks` has configured `core.hooksPath` (e.g. `review-loop/hooks`), the hook lands *in that directory* and coexists with post-commit stamping (different hook slots, never touched); when unset it lands in `.git/hooks` and tolerates being shadowed by a later hooksPath claim — rerun `./install.sh ts-guard` to re-chain. A foreign `pre-commit` is refused by the installer's `link()` guard (exit 1, never clobbered).
+- **Trust model boundary** (explicit, complements the syntax-check PATH-only ruling — see [knowledge toolchain page](agents/knowledge/modules/toolchain.md)): PATH-only in the syntax-check engineering arms defends against *arbitrary user repo content being injected and executed via a global hook* (untrusted content surface). ts-guard's pre-commit runs `bun run check` from `package.json` scripts against the repo author's *own* `node_modules` behind an explicit commit action — a trusted, self-owned repo surface; its supply-chain responsibility lives in lockfile auditing, not this gate. Two different models; the PATH-only ruling stands.
+- **Verification**: `bash tests/ts-guard-selftest.sh` (three assertions: clean check passes / dirty check blocks with visible tail output / missing pieces fail-open) plus `tests/install_sandbox.sh` §9 (deployment forms + foreign guard).
+
 ## ocr-queue-gate
 
 - **Wrap point**: wraps the upstream `ocr_review` tool at the plugin layer; the official `open-code-review.ts` stays untouched.

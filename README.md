@@ -24,6 +24,7 @@ cd coding-gates
 ./install.sh syntax-check  # deploys 1 symlink
 ./install.sh ocr-lint-rules  # deploys 1 symlink (global ocr review rules)
 ./install.sh formal-verify  # deploys 2 symlinks (skill + formal-verify CLI)
+./install.sh ts-guard       # deploys a pre-commit hook into this repo (bun run check gate)
 ```
 
 No args or a bad arg prints usage and exits non-zero. A target that already exists and does **not** resolve (via `readlink -f`) into this repo is refused with 「拒绝覆盖：<目标>（指向 <现状>）。接管请确认后手工处理或删除后重跑」 and exit 1 — your existing tooling is never clobbered; in-repo or missing targets are (re-)linked idempotently; restart opencode (or reload plugins) after installing.
@@ -82,7 +83,7 @@ Internal mechanics of every component — critic protocol, review-loop anchor co
 bash -n install.sh && bash tests/install_sandbox.sh
 ```
 
-The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 32 checks: all targets deploy with symlinks resolving into the repo, re-runs are idempotent, pre-set foreign targets are refused with exit 1, the python3/bun dependency probes print hints only when missing, and the deployed ocr review rules resolve in a sandboxed `HOME` (four checks conditionally skip when `python3`/`bun`/`ocr` themselves are absent). Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
+The sandbox test runs the installer under a throwaway `HOME` (mktemp) and asserts 36 checks: all targets deploy with symlinks resolving into the repo, re-runs are idempotent, pre-set foreign targets are refused with exit 1, the python3/bun dependency probes print hints only when missing, and the deployed ocr review rules resolve in a sandboxed `HOME` (four checks conditionally skip when `python3`/`bun`/`ocr` themselves are absent). Live e2e is the operator's step: after deploying and restarting the opencode service, run `review-loop/e2e/review-loop-e2e.sh` (needs tmux + a live opencode serve).
 
 ## Configuration
 
