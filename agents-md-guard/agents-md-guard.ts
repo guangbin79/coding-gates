@@ -16,13 +16,19 @@ import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
-const capFifo = (c, max = 1024) => {
-  if (c.size > max) c.delete(c.keys().next().value);
+type ToolEvent = { tool?: string; sessionID?: string; input?: Record<string, unknown> };
+type Ctx = {
+  tool: { hook(kind: string, fn: (event: ToolEvent) => Promise<void>): unknown };
+  session: { prompt(i: { sessionID: string; text: string }): Promise<unknown> };
+};
+
+const capFifo = (c: Map<string, number>, max = 1024) => {
+  if (c.size > max) c.delete(c.keys().next().value as string); // size>max 蕴含非空
 };
 
 export default {
   id: "agents-md-guard",
-  setup(ctx) {
+  setup(ctx: Ctx) {
     if (process.env.AGENTS_MD_GUARD_OFF === "1") return;
 
     const LINT_CMD = process.env.AGENTS_MD_LINT_CMD || "agents-md-lint";
@@ -32,7 +38,7 @@ export default {
     const TMP_ROOT = (tmpEnv.startsWith("/") ? tmpEnv : "/tmp").replace(/\/+$/, "");
     const LOG_DIR = `${TMP_ROOT}/opencode/agents-md-guard`;
 
-    const logF = (line) => {
+    const logF = (line: string) => {
       try {
         mkdirSync(LOG_DIR, { recursive: true });
         appendFileSync(`${LOG_DIR}/debug.log`, `${line}\n`);
@@ -40,16 +46,16 @@ export default {
         // logging is best-effort, never blocks gating
       }
     };
-    const dbg = (line) => {
+    const dbg = (line: string) => {
       if (process.env.AGENTS_MD_GUARD_DEBUG !== "1") return;
       logF(`[${new Date().toISOString()}] ${line}`);
     };
 
-    const nudgedAt = new Map(); // sid -> last nudge ts（防编辑-失败循环刷屏）
+    const nudgedAt = new Map<string, number>(); // sid -> last nudge ts（防编辑-失败循环刷屏）
 
     // piped lint：10s SIGKILL；失败（非零退出）resolve {rc, out}，启动失败 resolve null（fail-open）
-    const runLint = (file) =>
-      new Promise((resolveP) => {
+    const runLint = (file: string) =>
+      new Promise<{ rc: number; out: string } | null>((resolveP) => {
         execFile(
           LINT_CMD,
           [file],
@@ -65,22 +71,24 @@ export default {
         );
       });
 
-    ctx.tool.hook("execute.after", async (event) => {
+    ctx.tool.hook("execute.after", async (event: ToolEvent) => {
       try {
         const tool = String(event?.tool || "").toLowerCase();
         if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return; // Req: BEDIT1
         if (!event?.sessionID) return;
-        const a = event?.input && typeof event.input === "object" ? event.input : {};
+        const a: Record<string, unknown> = event?.input && typeof event.input === "object" ? event.input : {};
         // batch_edit（Req: BEDIT1）：无合法顶层路径键，只信 edits 扫描（防诱饵键短路，评审 F1），
         // 取首个 AGENTS(.global).md 命中；多文件命中逐一 lint 留待需要再扩
-        const p =
+        const p: string =
           tool === "batch_edit" && Array.isArray(a.edits)
             ? String(
                 a.edits
                   .map((e) => (e && typeof e === "object" ? e.path : ""))
                   .find((v) => typeof v === "string" && v && /^AGENTS(\.global)?\.md$/.test(basename(String(v)))) || "",
               )
-            : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || "";
+            : ["filePath", "file_path", "path"]
+                .map((k) => a[k])
+                .find((v): v is string => typeof v === "string" && !!v) || "";
         if (!p || !/^AGENTS(\.global)?\.md$/.test(basename(String(p)))) return;
         const absp = p.startsWith("/") ? p : resolve(String(p)); // cwd-relative（v2.0.32 drift，review-loop S10 同款）
         dbg(`lint target ${absp} sid=${event.sessionID}`);
@@ -110,7 +118,7 @@ export default {
         });
         dbg(`nudged sid=${event.sessionID}`);
       } catch (e) {
-        logF(`[${new Date().toISOString()}] handler error: ${e?.message}`);
+        logF(`[${new Date().toISOString()}] handler error: ${(e as Error)?.message}`);
       }
     });
   },

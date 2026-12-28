@@ -22,16 +22,30 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 
+type ToolEvent = { tool?: string; sessionID?: string; input?: Record<string, unknown> };
+type Ctx = {
+  tool: { hook(kind: string, fn: (event: ToolEvent) => void | Promise<void>): unknown };
+  session: {
+    get(i: {
+      sessionID: string;
+    }): Promise<
+      { parentID?: string; agent?: string; location?: { directory?: string }; directory?: string } | undefined
+    >;
+    prompt(i: { sessionID: string; text: string }): Promise<unknown>;
+  };
+  event: { subscribe(o: { signal: AbortSignal }): AsyncIterable<{ type?: string; data?: { sessionID?: string } }> };
+};
+
 // 纯规划者判定（review-loop-trigger 同款）：规划者非任务 owner，不代跑 settle
 const PLANISH = /prometheus|plan builder|plan consultant|plan critic|plan mode|^plan$/i;
 
-const capFifo = (c, max = 4096) => {
-  if (c.size > max) c.delete(c.keys().next().value);
+const capFifo = (c: Map<string, number> | Set<string>, max = 4096) => {
+  if (c.size > max) c.delete(c.keys().next().value as string); // size>max 蕴含非空
 };
 
 export default {
   id: "settle-auto",
-  setup(ctx) {
+  setup(ctx: Ctx) {
     if (process.env.SETTLE_AUTO_OFF === "1") return;
 
     const IDLE_MIN_MS = (() => {
@@ -48,7 +62,7 @@ export default {
     const TMP_ROOT = (tmpEnv.startsWith("/") ? tmpEnv : "/tmp").replace(/\/+$/, "");
     const LOG_DIR = `${TMP_ROOT}/opencode/settle-auto`;
 
-    const logF = (line) => {
+    const logF = (line: string) => {
       try {
         mkdirSync(LOG_DIR, { recursive: true });
         appendFileSync(`${LOG_DIR}/debug.log`, `${line}\n`);
@@ -56,20 +70,20 @@ export default {
         // logging is best-effort, never blocks gating
       }
     };
-    const dbg = (line) => {
+    const dbg = (line: string) => {
       if (process.env.SETTLE_AUTO_DEBUG !== "1") return;
       logF(`[${new Date().toISOString()}] ${line}`);
     };
 
-    const productEdits = new Set(); // 有产品编辑的顶层/子会话 sid（资格，settle 尝试后清出）
-    const nudgedAt = new Map(); // sid -> last nudge ts（注入冷却）
-    const idleTimers = new Map(); // sid -> pending Timeout（空闲门：更近完成取消重挂）
+    const productEdits = new Set<string>(); // 有产品编辑的顶层/子会话 sid（资格，settle 尝试后清出）
+    const nudgedAt = new Map<string, number>(); // sid -> last nudge ts（注入冷却）
+    const idleTimers = new Map<string, NodeJS.Timeout>(); // sid -> pending Timeout（空闲门：更近完成取消重挂）
 
     // settle 代跑：piped execFile，30s SIGKILL 超时；失败 resolve null（调用方清资格＋落盘）。
     // 观测性（2026-12-15 事故）：done 行无条件落盘（原 DEBUG 门控致 202 连败潜伏 4 天无人见）；
     // 失败行区分 rc≠0 / 超时 SIGKILL 并带 stderr 片段（原 err.message 两种形态不可分）。
-    const runSettle = (dir, sid) =>
-      new Promise((resolve) => {
+    const runSettle = (dir: string, sid: string) =>
+      new Promise<{ agent_actions?: unknown } | null>((resolve) => {
         const t0 = Date.now();
         execFile(
           SETTLE_CMD,
@@ -102,7 +116,7 @@ export default {
         );
       });
 
-    const evaluateIdle = async (id) => {
+    const evaluateIdle = async (id: string) => {
       try {
         if (!productEdits.has(id)) {
           dbg(`gate=edits BLOCK id=${id}`);
@@ -147,13 +161,13 @@ export default {
         });
         dbg(`nudged id=${id}`);
       } catch (e) {
-        logF(`[${new Date().toISOString()}] handler error sid=${id}: ${e?.message}`);
+        logF(`[${new Date().toISOString()}] handler error sid=${id}: ${(e as Error)?.message}`);
       }
     };
 
     // 编辑观测（review-loop-trigger 同款简化版）：edit/write 成功（execute.after）即记资格。
     // 路径形态不校验——settle 是收尾动作，宽资格无害（规划者/子会话在下游门拦）。
-    ctx.tool.hook("execute.after", (event) => {
+    ctx.tool.hook("execute.after", (event: ToolEvent) => {
       const tool = String(event?.tool || "").toLowerCase();
       if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return; // Req: BEDIT1：批量编辑同记资格
       if (!event?.sessionID) return;
@@ -176,8 +190,8 @@ export default {
             if (prev) clearTimeout(prev);
             const t = setTimeout(() => {
               idleTimers.delete(id);
-              evaluateIdle(id).catch((e) =>
-                logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${e?.message}`),
+              evaluateIdle(id).catch((e: unknown) =>
+                logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${(e as Error)?.message}`),
               );
             }, IDLE_MIN_MS);
             if (t && typeof t.unref === "function") t.unref();
@@ -187,7 +201,9 @@ export default {
           logF(`[${new Date().toISOString()}] event loop ended; resubscribing in ${backoffMs}ms`);
         } catch (e) {
           if (controller.signal.aborted) return;
-          logF(`[${new Date().toISOString()}] event loop crashed: ${e?.message}; resubscribing in ${backoffMs}ms`);
+          logF(
+            `[${new Date().toISOString()}] event loop crashed: ${(e as Error)?.message}; resubscribing in ${backoffMs}ms`,
+          );
         }
         await new Promise((r) => setTimeout(r, backoffMs));
         backoffMs = Math.min(backoffMs * 2, 30_000);

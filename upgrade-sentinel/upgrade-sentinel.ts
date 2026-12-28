@@ -25,10 +25,14 @@ const currentVersion = () => {
     return "";
   } // opencode 不可达：fail-open 静默
 };
-const reminded = new Set(); // 模块级：同进程内每会话只提醒一次（防刷屏）
+const reminded = new Set<string>(); // 模块级：同进程内每会话只提醒一次（防刷屏）
+type Ctx = {
+  event: { subscribe(o: { signal: AbortSignal }): AsyncIterable<{ data?: { sessionID?: string } }> };
+  session: { prompt(i: { sessionID: string; text: string }): Promise<unknown> };
+};
 export default {
   id: "upgrade-sentinel",
-  setup(ctx) {
+  setup(ctx: Ctx) {
     if (process.env.UPGRADE_SENTINEL_OFF === "1") return;
     const ver = currentVersion();
     if (!ver) return;

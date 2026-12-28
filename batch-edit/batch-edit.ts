@@ -35,6 +35,25 @@ import { appendFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeF
 import { resolve as pathResolve, sep as pathSep, join } from "node:path";
 import { homedir } from "node:os";
 
+type Edit = { oldString?: unknown; newString?: unknown; replaceAll?: boolean };
+type ToolDef = { name: string; description: string; input: unknown; execute: (input: unknown) => Promise<unknown> };
+type HookEvent = {
+  tool?: string;
+  sessionID?: string;
+  input?: Record<string, unknown>;
+  result?: { content?: unknown } | string;
+};
+type Ctx = {
+  tool: {
+    transform?(fn: (editor: { add(tool: ToolDef): unknown }) => void): unknown;
+    hook?(kind: string, fn: (event: HookEvent) => Promise<void>): unknown;
+  };
+  location?: { project?: { directory?: string }; directory?: string };
+  project?: { directory?: string };
+  directory?: string;
+  worktree?: string;
+};
+
 const MAX_EDITS = 100;
 // 审计行单路径截断上限（PATH_MAX 量级；hook 见到的是校验前的原始输入，须与 MAX_EDITS 一道兜住行大小）
 const MAX_LOG_PATH = 4096;
@@ -42,7 +61,7 @@ const MAX_FILE_BYTES = 1_000_000;
 const MAX_REPORT_LINES = 40;
 
 // 排版变体折叠：逐字符等长映射（替换区间 index 在原文同样有效）
-const fold = (s) =>
+const fold = (s: string) =>
   s.replace(
     /[\u2018\u2019\u201a\u201c\u201d\u201e\u2013\u2014\u2212\u00a0\u2000-\u200a\u202f\u205f\u3000\ufeff]/g,
     (c) => {
@@ -53,18 +72,18 @@ const fold = (s) =>
     },
   );
 
-const findAll = (content, needle) => {
+const findAll = (content: string, needle: string) => {
   const hits = [];
   for (let i = content.indexOf(needle); i !== -1; i = content.indexOf(needle, i + needle.length)) hits.push(i);
   return hits;
 };
 
-const replaceAt = (s, i, len, ins) => s.slice(0, i) + ins + s.slice(i + len);
+const replaceAt = (s: string, i: number, len: number, ins: string) => s.slice(0, i) + ins + s.slice(i + len);
 
-const lineOf = (content, idx) => content.slice(0, idx).split("\n").length;
+const lineOf = (content: string, idx: number) => content.slice(0, idx).split("\n").length;
 
 // 单条编辑对一份内存内容应用；返回 {content, line, count} 或 {error}
-const applyOne = (content, edit) => {
+const applyOne = (content: string, edit: Edit): { error?: string; content?: string; line?: number } => {
   const oldS = edit.oldString;
   const newS = edit.newString;
   if (typeof oldS !== "string" || oldS === "") return { error: "oldString must be a non-empty string" };
@@ -107,7 +126,7 @@ const applyOne = (content, edit) => {
 
 export default {
   id: "batch-edit",
-  setup(ctx) {
+  setup(ctx: Ctx) {
     if (process.env.BATCH_EDIT_OFF === "1") return;
     if (typeof ctx?.tool?.transform !== "function") return; // 无 transform 面的运行时：不注册
 
@@ -127,12 +146,12 @@ export default {
       realRoot = realpathSync(root);
     } catch {}
 
-    const absOf = (p) => {
+    const absOf = (p: string) => {
       const abs = pathResolve(root, p);
       return abs === root || abs.startsWith(root + pathSep) ? abs : null; // 越出 workspace
     };
 
-    const runBatch = (input) => {
+    const runBatch = (input: { edits?: unknown }) => {
       const edits = input?.edits;
       if (!Array.isArray(edits) || edits.length === 0) return "error: edits must be a non-empty array";
       if (edits.length > MAX_EDITS) return `error: too many edits (${edits.length} > ${MAX_EDITS}); split the batch`;
@@ -179,7 +198,7 @@ export default {
         try {
           content = readFileSync(abs, "utf8");
         } catch (e) {
-          for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: read failed (${e?.message})`);
+          for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: read failed (${(e as Error)?.message})`);
           continue;
         }
         let ok = true;
@@ -190,7 +209,7 @@ export default {
             ok = false;
             break; // 同文件后序编辑以先前结果为锚，前序失败则后序不可判，如实不评
           }
-          content = r.content;
+          content = r.content as string; // error 路径已在 188 行 break，此处恒有 content
           g.done.push({ idx, line: r.line });
         }
         if (ok) pending.push({ abs, content });
@@ -204,7 +223,7 @@ export default {
             writeFileSync(f.abs, f.content);
             return null;
           } catch (e) {
-            return `${f.abs}: write failed (${e?.message})`;
+            return `${f.abs}: write failed (${(e as Error)?.message})`;
           }
         }),
       ).then((errs) => {
@@ -227,7 +246,7 @@ export default {
     // 落点 ${XDG_STATE_HOME:-~/.local/state}/opencode/batch-edit/log.jsonl。
     // Kill switch: BATCH_EDIT_LOG_OFF=1 → 不注册观测 hook（BATCH_EDIT_OFF=1 时整体不注册）。
     // reason 归桶：报文→机械可统计枚举（优先级自上而下）；明细行取首条，成功行 path:N（:数字 结尾）不算明细
-    const reasonOf = (raw, editList) => {
+    const reasonOf = (raw: string, editList: unknown) => {
       // 明细行内嵌模型可控 path（runBatch 原样拼接）：换行 path 先以输入真值折单行（files 字段同款消毒），防拆行伪造/掩蔽明细
       let t = raw;
       for (const e of Array.isArray(editList) ? editList : [])
@@ -256,10 +275,10 @@ export default {
       return "other";
     };
     if (process.env.BATCH_EDIT_LOG_OFF !== "1" && typeof ctx?.tool?.hook === "function") {
-      ctx.tool.hook("execute.after", async (event) => {
+      ctx.tool.hook("execute.after", async (event: HookEvent) => {
         try {
           if (event?.tool !== "batch_edit") return;
-          const a = event?.input && typeof event.input === "object" ? event.input : {};
+          const a: Record<string, unknown> = event?.input && typeof event.input === "object" ? event.input : {};
           const edits = Array.isArray(a.edits) ? a.edits : [];
           const files = edits
             .slice(0, MAX_EDITS)
@@ -339,7 +358,7 @@ export default {
         },
         execute: (input) =>
           Promise.resolve()
-            .then(() => runBatch(input))
+            .then(() => runBatch(input as { edits?: unknown }))
             .then((r) => ({ content: String(r) })),
       });
     });

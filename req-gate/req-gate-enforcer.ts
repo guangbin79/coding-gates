@@ -37,13 +37,22 @@
 
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 
+type ToolEvent = { tool?: string; sessionID?: string; input?: Record<string, unknown> };
+type Ctx = {
+  tool: { hook(kind: string, fn: (event: ToolEvent) => Promise<void>): unknown };
+  session: {
+    get(i: { sessionID: string }): Promise<{ parentID?: string; agent?: string } | undefined>;
+    context(i: { sessionID: string }): Promise<unknown>;
+  };
+};
+
 // 纯规划者判定（V2 形态）：V1 扫 user 消息的 info.agent——V2 user 消息不带 agent，
 // agent 落在 assistant 消息顶层与会话记录 s.agent 上；两处任一命中即免门。
 const PLANISH = /prometheus|plan builder|plan consultant|plan critic|plan mode|^plan$/i;
 
 export default {
   id: "req-gate-enforcer",
-  setup(ctx) {
+  setup(ctx: Ctx) {
     if (process.env.REQ_GATE_OFF === "1") return;
 
     const debug = process.env.REQ_GATE_DEBUG === "1";
@@ -54,10 +63,10 @@ export default {
     const TMP_ROOT = (tmpEnv.startsWith("/") ? tmpEnv : "/tmp").replace(/\/+$/, "");
     const RECORD_DIR = `${TMP_ROOT}/opencode/req-gate`;
 
-    const passedSessions = new Set();
+    const passedSessions = new Set<string>();
 
     // gate 日志：debug 门控行 + 错误行无条件；一律落盘，绝不写 TTY
-    const logF = (line) => {
+    const logF = (line: string) => {
       try {
         mkdirSync(RECORD_DIR, { recursive: true });
         appendFileSync(`${RECORD_DIR}/gate-debug.log`, `${line}\n`);
@@ -75,7 +84,7 @@ export default {
     // ".req-gate" stay exempt so legacy records remain historical and
     // un-gated (pass lookup reads only the tmp path — a session resumed after
     // restart just re-writes its record once; legacy files stay archive-only).
-    const isExemptPath = (p) => {
+    const isExemptPath = (p: string) => {
       // fold "."/".." first: a string like ".req-gate/../src/x.ts" resolves
       // outside the state dir on the fs side and must stay gated
       const fold = [];
@@ -100,7 +109,7 @@ export default {
       );
     };
 
-    const argPath = (v, depth) => {
+    const argPath = (v: unknown, depth: number): string => {
       if (depth > 4 || v == null) return "";
       if (typeof v === "string") {
         if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return ""; // URLs are not paths
@@ -117,14 +126,14 @@ export default {
       if (typeof v === "object") {
         for (const k of Object.keys(v)) {
           if (/content|text|prompt|instruction/i.test(k)) continue; // write 工具键序 {content,filePath}，长文本先于路径键，含 "/" 的正文不得当路径
-          const p = argPath(v[k], depth + 1);
+          const p = argPath((v as Record<string, unknown>)[k], depth + 1);
           if (p) return p;
         }
       }
       return "";
     };
 
-    ctx.tool.hook("execute.before", async (event) => {
+    ctx.tool.hook("execute.before", async (event: ToolEvent) => {
       let block = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
@@ -133,11 +142,11 @@ export default {
         if (!id) return;
         if (passedSessions.has(id)) return;
         // V2: args ride on event.input directly — no callID→ToolPart recovery
-        const a = event?.input && typeof event.input === "object" ? event.input : {};
+        const a: Record<string, unknown> = event?.input && typeof event.input === "object" ? event.input : {};
         // batch_edit（Req: BEDIT1, 2026-12-21 接入）：无合法顶层路径键，只信 edits 扫描
         // （防诱饵顶层键短路遮蔽，评审 F1）；取首个非豁免路径——防豁免首条（如门记录
         // 文件）遮蔽同批受门条目；全豁免时取首条让其自然豁免
-        const p =
+        const p: string =
           tool === "batch_edit" && Array.isArray(a.edits)
             ? a.edits
                 .map((e) => (e && typeof e === "object" ? e.path : ""))
@@ -176,7 +185,7 @@ export default {
           `③ESCALATE:<分叉清单+推荐默认>并转 plan(ulw-plan)。手动入口 /req-gate。写完重试本编辑即放行。豁免开关 REQ_GATE_OFF=1`;
       } catch (e) {
         // probe/network/session-API errors must never mis-block a tool call
-        logF(`[${new Date().toISOString()}] error gate evaluation failed, fail-open: ${e?.message}`);
+        logF(`[${new Date().toISOString()}] error gate evaluation failed, fail-open: ${(e as Error)?.message}`);
         return;
       }
       if (block) throw new Error(block);

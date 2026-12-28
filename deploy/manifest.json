@@ -21,6 +21,8 @@
     {"component": "syntax-check", "mount": "syntax-check.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/syntax-check/syntax-check.ts", "harness_scope": "opencode"},
     {"component": "upgrade-sentinel", "mount": "upgrade-sentinel.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/upgrade-sentinel/upgrade-sentinel.ts", "harness_scope": "opencode"},
     {"component": "ocr-queue-gate", "mount": "zz-ocr-queue-gate.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/ocr-queue-gate/ocr-queue-gate.ts", "harness_scope": "opencode"},
+    {"component": "policy-inject", "mount": "policy-inject.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/policy-inject/policy-inject.ts", "harness_scope": "opencode"},
+    {"component": "policy-inject", "mount": "policy-inject", "mode": "copy", "source": "install.sh mkdir 容器目录（内含 policy.md→仓内 symlink，读时读证）", "harness_scope": "opencode"},
     {"component": "agora", "mount": "agora", "mode": "copy", "source": "best-effort: agora harness（外部，~/.agents-agora-plaza 体系，非 coding-gates）", "harness_scope": "opencode"},
     {"component": "memory", "mount": "memory.ts", "mode": "copy", "source": "best-effort: semantic-memory 控制面插件（文件头自述 cp 安装，非 coding-gates）", "harness_scope": "opencode"},
     {"component": "open-code-review", "mount": "open-code-review", "mode": "copy", "source": "best-effort: 空目录，无内容可断源（疑 open-code-review 运行残留）", "harness_scope": "opencode"},

@@ -15,15 +15,17 @@
 
 import { appendFileSync, mkdirSync } from "node:fs";
 
+type ToolEvent = { tool?: string; input?: { command?: string } };
+
 export default {
   id: "silicon-guard",
-  setup(ctx) {
+  setup(ctx: { tool: { hook(kind: string, fn: (event: ToolEvent) => Promise<void>): unknown } }) {
     if (process.env.SILICON_GUARD_OFF === "1") return;
 
     const debug = process.env.SILICON_GUARD_DEBUG === "1";
     const LOG_DIR = `${(process.env.TMPDIR || "/tmp").replace(/\/+$/, "")}/opencode/silicon-guard`;
 
-    const logF = (line) => {
+    const logF = (line: string) => {
       try {
         mkdirSync(LOG_DIR, { recursive: true });
         appendFileSync(`${LOG_DIR}/debug.log`, `${line}\n`);
@@ -38,11 +40,11 @@ export default {
 
     const KILL = `豁免开关 SILICON_GUARD_OFF=1（自担风险并须向用户披露）`;
 
-    const checkFrag = (frag) => {
+    const checkFrag = (frag: string) => {
       const t = frag.trim();
       // 两个 CLI 名都覆盖：silicon-memory（现役）与 semantic-memory（memory.ts 配套旧名）
       if (!/\b(?:silicon|semantic)[-_]memory\b/.test(t)) return "";
-      const flags = new Set(t.split(/\s+/).filter((x) => x.startsWith("-")));
+      const flags = new Set(t.split(/\s+/).filter((x: string) => x.startsWith("-")));
 
       // ① 时段闸：破坏性批处理面仅限 02 时
       if (/\bmaintain\b/.test(t) && flags.has("--apply")) {
@@ -60,7 +62,7 @@ export default {
       return "";
     };
 
-    ctx.tool.hook("execute.before", async (event) => {
+    ctx.tool.hook("execute.before", async (event: ToolEvent) => {
       let block = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
@@ -77,7 +79,7 @@ export default {
         }
       } catch (e) {
         // evaluation errors must never mis-block a tool call
-        logF(`[${new Date().toISOString()}] error evaluation failed, fail-open: ${e?.message}`);
+        logF(`[${new Date().toISOString()}] error evaluation failed, fail-open: ${(e as Error)?.message}`);
         return;
       }
       if (block) throw new Error(block);

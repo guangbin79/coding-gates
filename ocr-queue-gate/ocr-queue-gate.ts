@@ -11,9 +11,23 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, closeSync, mkdirSync, openSync, rmSync, utimesSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+type ToolCtx = { sessionID?: string };
+type Tool = { execute: (input: unknown, toolCtx: ToolCtx) => Promise<unknown>; __ocrQueueGated?: boolean };
+type Editor = {
+  get(name: string): Tool | undefined;
+  update(name: string, fn: (tool: Tool) => void): unknown;
+};
+type Ctx = {
+  tool: { transform(fn: (editor: Editor) => void): unknown };
+  session: {
+    get(i: { sessionID?: string }): Promise<{ location?: { directory?: string }; subpath?: string } | undefined>;
+  };
+  location?: { directory?: string };
+};
+type Lock = { release(): void };
 const HB_MS = Math.max(50, Number.parseInt(process.env.OCR_QUEUE_HEARTBEAT_MS ?? "", 10) || 30_000);
 const LOCK = join(homedir(), ".opencodereview", "review.lock");
-const dbg = (cwd, line) => {
+const dbg = (cwd: string, line: string) => {
   if (process.env.OCR_QUEUE_DEBUG !== "1" || !cwd) return;
   try {
     mkdirSync(join(cwd, ".review-loop"), { recursive: true });
@@ -23,14 +37,14 @@ const dbg = (cwd, line) => {
 // 持锁子进程：flock -x <lock> -c 'echo LOCKED; cat >/dev/null'——stdout 握手确认取得；stdin
 // 管道随父亡自动闭→holder 退→锁自释放（util-linux 2.39.3 实弹）；detached+组杀清尽 sh/cat。
 const acquire = () =>
-  new Promise((res) => {
+  new Promise<Lock | null>((res) => {
     try {
       mkdirSync(join(homedir(), ".opencodereview"), { recursive: true });
     } catch {}
     let child: ChildProcess,
       settled = false,
       dead = false;
-    const done = (v) => {
+    const done = (v: Lock | null) => {
       if (!settled) {
         settled = true;
         res(v);
@@ -49,19 +63,20 @@ const acquire = () =>
       dead = true;
       done(null);
     }); // holder 意外退出：不挂死，无锁直跑；dead 兼防 pid 复用误杀
-    child.stdout.on("data", (d) => {
+    (child.stdout as NonNullable<typeof child.stdout>).on("data", (d) => {
+      // stdio pipe 恒有 stdout；保原 throw 语义不用 ?.（防永不 settle）
       if (String(d).includes("LOCKED"))
         done({
           release: () => {
             if (!dead)
               try {
-                process.kill(-child.pid, "SIGTERM");
+                process.kill(-(child.pid as number), "SIGTERM");
               } catch {}
           },
         });
     });
   });
-const heartbeat = (cwd) => {
+const heartbeat = (cwd: string) => {
   const dir = join(cwd, ".review-loop"),
     file = join(dir, ".ocr-queue-wait");
   const touch = () => {
@@ -86,7 +101,7 @@ const heartbeat = (cwd) => {
     },
   };
 };
-const cwdOf = async (ctx, sessionID) => {
+const cwdOf = async (ctx: Ctx, sessionID: string | undefined) => {
   try {
     const s = await ctx.session.get({ sessionID }),
       d = s?.location?.directory ?? "",
@@ -98,7 +113,7 @@ const cwdOf = async (ctx, sessionID) => {
 };
 export default {
   id: "ocr-queue-gate",
-  async setup(ctx) {
+  async setup(ctx: Ctx) {
     await ctx.tool.transform((editor) => {
       const t = editor.get("ocr_review");
       dbg(
@@ -111,8 +126,8 @@ export default {
         tool.__ocrQueueGated = true;
         tool.execute = async (input, toolCtx) => {
           const cwd = await cwdOf(ctx, toolCtx?.sessionID);
-          let hb = null,
-            rel = null;
+          let hb: ReturnType<typeof heartbeat> | null = null,
+            rel: Lock | null = null;
           try {
             if (cwd) hb = heartbeat(cwd); // 心跳覆盖排队窗口（僵态梯成因面）
             rel = await acquire();

@@ -20,9 +20,11 @@
 
 import { appendFileSync, mkdirSync } from "node:fs";
 
+type ToolEvent = { tool?: string; input?: Record<string, unknown> };
+
 export default {
   id: "genfile-guard",
-  setup(ctx) {
+  setup(ctx: { tool: { hook(kind: string, fn: (event: ToolEvent) => Promise<void>): unknown } }) {
     if (process.env.GENFILE_GUARD_OFF === "1") return;
 
     const debug = process.env.GENFILE_GUARD_DEBUG === "1";
@@ -30,7 +32,7 @@ export default {
     const TMP_ROOT = (tmpEnv.startsWith("/") ? tmpEnv : "/tmp").replace(/\/+$/, "");
     const LOG_DIR = `${TMP_ROOT}/opencode/genfile-guard`;
 
-    const logF = (line) => {
+    const logF = (line: string) => {
       try {
         mkdirSync(LOG_DIR, { recursive: true });
         appendFileSync(`${LOG_DIR}/guard-debug.log`, `${line}\n`);
@@ -40,7 +42,7 @@ export default {
     };
 
     // 词法折叠 "."/".."（req-gate 同款）：outputs/../../x 不得借穿越形态逃闸
-    const foldPath = (p) => {
+    const foldPath = (p: string) => {
       const fold = [];
       for (const s of String(p).replace(/\\/g, "/").split("/")) {
         if (s === "" || s === ".") continue;
@@ -51,7 +53,7 @@ export default {
     };
 
     // 命中返回「为何是生成物」短语，未命中返回空串
-    const generatedWhy = (raw, folded) => {
+    const generatedWhy = (raw: string, folded: string) => {
       const segs = folded.split("/");
       if (segs.includes("outputs")) return "outputs/ 生成物目录";
       // .codegraph 是符号链接：raw 含该段的 ".." 穿越在 fs 语义上仍落其目标内，
@@ -61,23 +63,25 @@ export default {
       return "";
     };
 
-    ctx.tool.hook("execute.before", async (event) => {
+    ctx.tool.hook("execute.before", async (event: ToolEvent) => {
       let block = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();
         if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return;
-        const a = event?.input && typeof event.input === "object" ? event.input : {};
+        const a: Record<string, unknown> = event?.input && typeof event.input === "object" ? event.input : {};
         // batch_edit（Req: BEDIT1, 2026-12-21 接入）：无合法顶层路径键，只信 edits 扫描
         // （防诱饵顶层键短路遮蔽，评审 F1）；任一条命中生成物即拦（取首条命中），
         // 全未命中 → 空串放行，fail-open 方向不变
-        const p =
+        const p: string =
           tool === "batch_edit" && Array.isArray(a.edits)
             ? String(
                 a.edits
                   .map((e) => (e && typeof e === "object" ? e.path : ""))
                   .find((v) => typeof v === "string" && v && generatedWhy(v, foldPath(v))) || "",
               )
-            : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || "";
+            : ["filePath", "file_path", "path"]
+                .map((k) => a[k])
+                .find((v): v is string => typeof v === "string" && !!v) || "";
         if (!p) return;
         const why = generatedWhy(p, foldPath(p));
         if (!why) return;
@@ -87,7 +91,7 @@ export default {
           `请改源头数据或生成器后重跑生成流程。确需绕过（自担风险并须向用户披露）设 GENFILE_GUARD_OFF=1。`;
       } catch (e) {
         // evaluation errors must never mis-block a tool call
-        logF(`[${new Date().toISOString()}] error evaluation failed, fail-open: ${e?.message}`);
+        logF(`[${new Date().toISOString()}] error evaluation failed, fail-open: ${(e as Error)?.message}`);
         return;
       }
       if (block) throw new Error(block);

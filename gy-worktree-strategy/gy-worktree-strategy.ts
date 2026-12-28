@@ -28,14 +28,19 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, resolve } from "node:path";
 
+type WtCreateInput = { sourceDirectory?: string; directory?: string; branch?: string };
+type WtRemoveInput = { directory?: unknown; force?: unknown };
+type RegRow = { op?: string; path?: string; root?: string; branch?: string };
+type Ctx = { worktree?: { transform(fn: (editor: { add(def: unknown): unknown }) => void): unknown } };
+
 const NAME_MAX = 200; // 文件名分量安全上限；超长拒（goal spec 2）
 const WT_NAME_RE = /^.+__wt-.+__[0-9]{8}(-[A-Za-z0-9]{4})?$/; // 与 git-guard.ts WT_NAME_RE 同源语义（F7 共享夹具防漂移）
-const wtNameOk = (name) => !name.includes("/") && !/\s/.test(name) && WT_NAME_RE.test(name); // 同源语义拷贝（registry 防伪用，终闸 B6）
+const wtNameOk = (name: string) => !name.includes("/") && !/\s/.test(name) && WT_NAME_RE.test(name); // 同源语义拷贝（registry 防伪用，终闸 B6）
 const NAME_RULE = `name 须公式 <REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[-4位随机]（例 repo__wt-fix-bug__12240935-ab12），或 TYPE-BRIEF 编码（例 fix-login，本插件代铸全公式），禁斜杠/空白/../、≤${NAME_MAX} 字符。`;
 
 // Worktree.OperationError 无法从二进制 import class——按实测形态 duck-type（name＋forceRequired；
 // v2.6.7 真机 serve 探针实证：拒因经 core 包装为 WorktreeError 后 message 原文透传客户端）
-const opErr = (msg, forceRequired) =>
+const opErr = (msg: string, forceRequired?: boolean) =>
   Object.assign(new Error(`[gy-worktree-strategy] ${msg}`), {
     name: "Worktree.OperationError",
     _tag: "Worktree.OperationError",
@@ -43,7 +48,7 @@ const opErr = (msg, forceRequired) =>
   });
 
 // 信任边界 sanitize（goal spec 2，全分支复检）：禁斜杠（含 ../）、禁 ..、禁空白、超长拒
-const sanitizeOk = (name) =>
+const sanitizeOk = (name: unknown) =>
   typeof name === "string" &&
   name !== "" &&
   !name.includes("/") &&
@@ -52,15 +57,15 @@ const sanitizeOk = (name) =>
   name.length <= NAME_MAX;
 
 // 编码名解析（决策梯②前提）：单 dash 非空段切分——与 git-guard.ts encodingOk 同语义
-const encodingOf = (name) => {
+const encodingOf = (name: string) => {
   if (!sanitizeOk(name)) return null;
   const i = name.indexOf("-");
   if (i <= 0 || i === name.length - 1) return null;
   return { type: name.slice(0, i), brief: name.slice(i + 1) };
 };
 
-const gitQuiet = (args, cwd) =>
-  new Promise((res) => {
+const gitQuiet = (args: string[], cwd?: string) =>
+  new Promise<string | null>((res) => {
     execFile(
       "git",
       cwd ? ["-C", cwd, ...args] : args,
@@ -71,12 +76,12 @@ const gitQuiet = (args, cwd) =>
 
 // 主仓 toplevel：--git-common-dir 对 plain（<main>/.git）与 linked worktree（同回 <main>/.git）
 // 都归一到主仓 .git，dirname 即主仓根（bare 仓布局不在本插件射程，挂账头部）
-const mainRootOf = async (dir) => {
+const mainRootOf = async (dir: string) => {
   const common = await gitQuiet(["rev-parse", "--path-format=absolute", "--git-common-dir"], dir);
   return common === null ? "" : dirname(common.trim());
 };
 
-const pad2 = (n) => String(n).padStart(2, "0");
+const pad2 = (n: number) => String(n).padStart(2, "0");
 const stamp = () => {
   const d = new Date();
   return `${pad2(d.getMonth() + 1)}${pad2(d.getDate())}${pad2(d.getHours())}${pad2(d.getMinutes())}`;
@@ -95,17 +100,17 @@ const REG_PATH =
   process.env.WT_FAMILY_REGISTRY ||
   `${process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`}/opencode/wt-family-registry.jsonl`;
 
-const regAppend = (row) => {
+const regAppend = (row: Record<string, unknown>) => {
   try {
     mkdirSync(dirname(REG_PATH), { recursive: true });
     appendFileSync(REG_PATH, `${JSON.stringify(row)}\n`); // 'a' flag＝O_APPEND 短行
   } catch (e) {
-    console.error(`[gy-worktree-strategy] registry append error: ${e?.message}`);
+    console.error(`[gy-worktree-strategy] registry append error: ${(e as Error)?.message}`);
   }
 };
 // 折叠读取：path → 末行记录（op=create＝在册；tombstone＝已清）；撕裂/坏行跳过
 const regFold = () => {
-  const out = new Map();
+  const out = new Map<string, RegRow>();
   try {
     const lines = readFileSync(REG_PATH, "utf8").split("\n");
     for (const l of lines) {
@@ -125,7 +130,7 @@ const regFold = () => {
 };
 
 // 决策梯①②产出「名字工厂」（撞名重掷只换随机后缀）；③在此抛 OperationError
-const nameFactoryOf = (raw, root) => {
+const nameFactoryOf = (raw: unknown, root: string) => {
   if (typeof raw !== "string" || raw === "") throw opErr(`缺 name（建议路径 basename 为空）。${NAME_RULE}`);
   if (raw.includes("__wt-")) {
     if (/^.+__wt-.+__[0-9]{8}-[A-Za-z0-9]{4}$/.test(raw)) return () => raw.replace(/-[A-Za-z0-9]{4}$/, `-${rollHex()}`);
@@ -137,7 +142,7 @@ const nameFactoryOf = (raw, root) => {
   return () => `${basename(root)}__wt-${enc.type}-${enc.brief}__${stamp()}-${rollHex()}`;
 };
 
-const create = async (input) => {
+const create = async (input: WtCreateInput) => {
   const root = input?.sourceDirectory ? await mainRootOf(input.sourceDirectory) : "";
   if (!root) throw opErr(`sourceDirectory 非 git 仓，无法落位（${input?.sourceDirectory || "缺参"}）`);
   const mk = nameFactoryOf(input?.directory ? basename(input.directory) : "", root);
@@ -171,7 +176,7 @@ const create = async (input) => {
   return { directory: path };
 };
 
-const remove = async (input) => {
+const remove = async (input: WtRemoveInput) => {
   const dir = input?.directory ? resolve(String(input.directory)) : "";
   if (!dir) throw opErr("remove 缺 directory");
   const row = regFold().get(dir);
@@ -205,7 +210,7 @@ const remove = async (input) => {
   regAppend({ v: 1, op: "tombstone", path: dir, ts: Date.now() });
 };
 
-const list = async (sourceDirectory) => {
+const list = async (sourceDirectory?: string) => {
   const root = sourceDirectory ? await mainRootOf(sourceDirectory) : "";
   if (!root) return [];
   const out = [{ directory: root, type: "root" }];
@@ -216,7 +221,7 @@ const list = async (sourceDirectory) => {
 
 export default {
   id: "gy-worktree-strategy",
-  setup(ctx) {
+  setup(ctx: Ctx) {
     if (process.env.WT_STRATEGY_OFF === "1") return;
     const wt = ctx?.worktree;
     if (!wt || typeof wt.transform !== "function") return; // API 缺席（旧版 opencode）：惰性退出

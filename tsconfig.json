@@ -4,11 +4,11 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": ["node"],
-    "strict": false,
-    "noImplicitAny": false
+    "strict": true
   },
   "include": ["**/*.ts"],
-  "exclude": ["node_modules", "agents-md-guard", "config-restart-nudge", "git-guard", "gy-worktree-strategy", "review-loop", "settle-auto", "batch-edit/batch-edit.test.ts"]
+  "exclude": ["node_modules", "config-restart-nudge", "git-guard", "review-loop"]
 }

@@ -4,27 +4,35 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, chmodSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 
+type Def = { name: string; execute: (input: unknown) => Promise<unknown> };
+type HookEvent = {
+  tool?: string;
+  sessionID?: string;
+  input?: Record<string, unknown>;
+  result?: { content?: unknown } | string;
+};
+
 const HERE = dirname(new URL(import.meta.url).pathname);
 const ROOT = join(HERE, ".batch-edit-test-root");
 rmSync(ROOT, { recursive: true, force: true });
 mkdirSync(ROOT, { recursive: true });
 
 let pass = 0;
-const fail = [];
-const ok = (cond, name) => {
+const fail: string[] = [];
+const ok = (cond: unknown, name: string) => {
   if (cond) pass++;
   else fail.push(name);
 };
 
 // ---- 注册面（断言 1）----
-const added = [];
-const fakeEditor = { add: (def) => added.push(def) };
+const added: Def[] = [];
+const fakeEditor = { add: (def: Def) => added.push(def) };
 const plugin = await import("./batch-edit.ts");
 await plugin.default.setup({
   tool: { transform: async (cb) => cb(fakeEditor) },
   location: { project: { directory: ROOT } },
 });
-const def = added.find((d) => d.name === "batch_edit");
+const def = added.find((d) => d.name === "batch_edit") as Def; // 上一行 ok() 已断言注册成功
 ok(!!def, "A1 注册 batch_edit");
 ok(typeof def?.execute === "function", "A1b execute 可调");
 
@@ -35,14 +43,14 @@ await plugin.default.setup({ tool: { transform: async (cb) => cb(fakeEditor) } }
 ok(added.length === before, "A1c BATCH_EDIT_OFF=1 不注册");
 delete process.env.BATCH_EDIT_OFF;
 
-const run = async (edits) => (await def.execute({ edits })).content;
-const mk = (rel, content) => {
+const run = async (edits: unknown) => ((await def.execute({ edits })) as { content: string }).content;
+const mk = (rel: string, content: string) => {
   const abs = join(ROOT, rel);
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, content);
   return abs;
 };
-const rd = (rel) => readFileSync(join(ROOT, rel), "utf8");
+const rd = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
 // ---- 断言 2：多文件批量 ----
 mk("a.ts", "one\ntwo\n");
@@ -127,7 +135,7 @@ chmodSync(join(ROOT, "w2.ts"), 0o644);
 // ---- 观测接口（Req: BEDIT1 二轮）：execute.after JSONL 审计 ----
 process.env.XDG_STATE_HOME = join(HERE, "test-xdg");
 mkdirSync(join(HERE, "test-xdg", "opencode", "batch-edit"), { recursive: true });
-const hooks = {};
+const hooks: Record<string, (e: HookEvent) => Promise<void>> = {};
 await plugin.default.setup({
   tool: {
     transform: async (cb) => cb(fakeEditor),
@@ -136,6 +144,7 @@ await plugin.default.setup({
 });
 ok(typeof hooks["execute.after"] === "function", "A13 观测 hook 注册");
 const logPath = join(HERE, "test-xdg", "opencode", "batch-edit", "log.jsonl");
+const lastLine = () => readFileSync(logPath, "utf8").trim().split("\n").pop() as string;
 rmSync(logPath, { force: true }); // 幂等：清空累积行，断言恰一行
 await hooks["execute.after"]({
   tool: "batch_edit",
@@ -155,7 +164,7 @@ await hooks["execute.after"]({
   input: { edits: [{ path: "/w/a.ts" }, { path: "/w/b.ts" }] },
   result: { content: "error: write phase partial — 1/2 files written" },
 });
-const pRow = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop());
+const pRow = JSON.parse(lastLine());
 ok(pRow.applied === 1 && pRow.appliedTotal === 2 && pRow.partial === true, "A15 partial 报文计数");
 await hooks["execute.after"]({
   tool: "batch_edit",
@@ -163,7 +172,7 @@ await hooks["execute.after"]({
   input: {},
   result: { content: "unknown shape" },
 });
-const xRow = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop());
+const xRow = JSON.parse(lastLine());
 ok(xRow.applied === null, "A15b 未解析报文记 null");
 // A16 v2 真 shape：content 为块数组（[{type:"text",text:"..."}]），取首 text 块解析
 await hooks["execute.after"]({
@@ -172,7 +181,7 @@ await hooks["execute.after"]({
   input: { edits: [{ path: "/w/a.ts" }, { path: "/w/b.ts" }, { path: "/w/c.ts" }] },
   result: { content: [{ type: "text", text: "applied 3/3" }] },
 });
-const aRow = JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop());
+const aRow = JSON.parse(lastLine());
 ok(aRow.applied === 3 && aRow.appliedTotal === 3 && aRow.partial === false, "A16 数组形态解析");
 // A17 reason 归桶（清单 B–G＋全桶；成功行 path:N 不误配为明细）
 const cases = [
@@ -197,7 +206,7 @@ const cases = [
 ];
 for (const [t, w] of cases) {
   await hooks["execute.after"]({ tool: "batch_edit", sessionID: "s17", input: {}, result: { content: t } });
-  ok(JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop()).reason === w, `A17 ${w}`);
+  ok(JSON.parse(lastLine()).reason === w, `A17 ${w}`);
 }
 // R1 回归（B 册 F1）：明细行内嵌换行 path 以输入真值折单行，归桶不串
 await hooks["execute.after"]({
@@ -206,13 +215,10 @@ await hooks["execute.after"]({
   input: { edits: [{ path: "a\nb" }] },
   result: { content: "applied 0/1 (atomic: nothing written)\n[0] a\nb: file not found" },
 });
-ok(
-  JSON.parse(readFileSync(logPath, "utf8").trim().split("\n").pop()).reason === "file_not_found",
-  "A17 多行 path 折单行",
-);
+ok(JSON.parse(lastLine()).reason === "file_not_found", "A17 多行 path 折单行");
 // LOG_OFF 只停观测不停工具
 process.env.BATCH_EDIT_LOG_OFF = "1";
-const hooks2 = {};
+const hooks2: Record<string, (e: HookEvent) => Promise<void>> = {};
 let added2 = 0;
 await plugin.default.setup({
   tool: {

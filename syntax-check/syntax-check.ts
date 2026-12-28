@@ -19,6 +19,22 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+type RunResult = { ok: boolean; code: number | string | null | undefined; out: string };
+type HookEvent = {
+  status?: string;
+  tool?: string;
+  sessionID?: string;
+  input?: Record<string, unknown>;
+  result?: { output?: string; content?: Array<{ type?: string; text?: string }> };
+};
+type SessionInfo = { location?: { directory?: string }; directory?: string };
+type Ctx = {
+  tool: { hook(kind: string, fn: (event: HookEvent) => Promise<void>): unknown };
+  session: { get(i: { sessionID?: string }): Promise<SessionInfo | null | undefined> };
+};
+type CcdbEntry = { file: string; command?: string; arguments?: unknown[]; directory?: string };
+type CcdbEnt = { real: string; cc: string; args: string[] };
+
 const PY_SYNTAX_CHECK = `
 import ast, sys
 try:
@@ -33,9 +49,9 @@ except (UnicodeDecodeError, OSError) as e:
     sys.exit(1)
 `;
 
-function run(cmd, args, timeoutMs = 10000, cwd = undefined) {
+function run(cmd: string, args: string[], timeoutMs = 10000, cwd: string | undefined = undefined) {
   // cwd 第4参（缺省 undefined＝沿用进程 cwd）：工程条件臂把裁决 cwd 钉到配置所在目录
-  return new Promise<{ ok: boolean; code: number | string; out: string } | null>((resolveP) => {
+  return new Promise<RunResult | null>((resolveP) => {
     execFile(cmd, args, { timeout: timeoutMs, cwd }, (err, stdout, stderr) => {
       if (err && (err.killed || err.code === "ENOENT" || err.code === "EACCES" || err.code === "EPERM"))
         return resolveP(null); // 工具缺失/不可执行/超时皆 fail-open 静默，不冒充检查结论
@@ -44,9 +60,9 @@ function run(cmd, args, timeoutMs = 10000, cwd = undefined) {
   });
 }
 
-const brief = (s) => s.split("\n").slice(0, 2).join(" | "); // FAIL 摘要两行封顶
+const brief = (s: string) => s.split("\n").slice(0, 2).join(" | "); // FAIL 摘要两行封顶
 
-async function firstRun(cmds, args) {
+async function firstRun(cmds: string[], args: string[]): Promise<(RunResult & { cmd: string }) | null> {
   // probe 链：null（缺/不可执行/超时）试下一个，全 null → 调用方静默跳过该层；链共享 10s 预算防逐候选叠加（终闸 B 册 F3）
   const t0 = Date.now();
   for (const cmd of cmds) {
@@ -62,7 +78,7 @@ async function firstRun(cmds, args) {
 // clang 口径 "file not found" ∪ 缺输入第二行 "no input files"——argv 恒带文件该串不会单独出现）→ null＝静默（宽松指纹兼吞写后即删竞态
 // "gcc: error: x.c: ...: No such file..." 两行形态，终闸 B 册 F1）；任一非指纹 → FAIL 摘要；
 // 无裁定行的 rc≠0 按原样摘要 FAIL，空输出静默同 fail-open；"In file included from" 伴生行不含 "error:" 不参与裁定
-function cFail(out) {
+function cFail(out: string) {
   const errs = out.split("\n").filter((l) => l.includes("error:"));
   if (errs.length && errs.every((l) => /No such file or directory|file not found|no input files/i.test(l))) return null;
   return brief(errs.length ? errs.join("\n") : out);
@@ -72,9 +88,9 @@ function cFail(out) {
 // 指纹消失自动复位（修复后复写同违规会再报）；工具干净退出也复位。指纹取违规形态行（shellcheck SC/EXE 行、ruff 代码/定位行、
 // bash -n 全输出）；无违规形态行（工具错 rc≠0）退整输出单指纹照报不吞
 const seenViol = new Map(); // `${file}\u0000${arm}` → 当前活跃指纹行集
-const violKey = (f, a) => `${f}\u0000${a}`;
+const violKey = (f: string, a: string) => `${f}\u0000${a}`;
 
-function dedupReport(file, arm, label, out, re) {
+function dedupReport(file: string, arm: string, label: string, out: string, re: RegExp) {
   const lines = out.split("\n").filter((l) => re.test(l));
   const ls = lines.length ? lines : [out.trim()]; // 工具错（无违规形态行）：整输出单指纹，二钉非零即报语义不吞
   const key = violKey(file, arm);
@@ -94,7 +110,7 @@ const ccdbCache = new Map(); // ccdb 路径 → {mtime, ents:[{real, cc, args}]}
 const CC_KEEP = /^-(I|isystem|include|D|std=)/;
 const CC_LEAD = /^(?:[a-z0-9_.+-]+-)?(?:cc|gcc|clang|c\+\+|g\+\+|clang\+\+)(?:-[0-9]+)?$/; // argv[0] 全 token 白名单（禁一切路径形态——repo 内容不得静默决定 hook 内被执程序，R1-C1/R2-B-W1；wrapper 与绝对路径条目弃用落裸跑 flags 兜底；三元组前缀＋-12 版本尾放行版本化/交叉工具链，R2-A/B-S1 防交叉仓静默降级）
 
-function ccArgs(toks, self) {
+function ccArgs(toks: string[], self: string) {
   const stem = self.replace(/.*\//, "");
   const out = [];
   for (let i = 1; i < toks.length; i++) {
@@ -116,7 +132,7 @@ function ccArgs(toks, self) {
   return out;
 }
 
-function loadCcdb(path) {
+function loadCcdb(path: string) {
   let m = 0;
   try {
     m = statSync(path).mtimeMs;
@@ -125,11 +141,14 @@ function loadCcdb(path) {
   }
   const hit = ccdbCache.get(path);
   if (hit && hit.mtime === m) return hit;
-  let ents = [];
+  let ents: CcdbEnt[] = [];
   try {
     const base = dirname(path);
-    ents = JSON.parse(readFileSync(path, "utf8"))
-      .filter((e) => e && typeof e.file === "string" && (typeof e.command === "string" || Array.isArray(e.arguments)))
+    ents = (JSON.parse(readFileSync(path, "utf8")) as CcdbEntry[])
+      .filter(
+        (e: CcdbEntry) =>
+          e && typeof e.file === "string" && (typeof e.command === "string" || Array.isArray(e.arguments)),
+      )
       .map((e) => {
         const toks = Array.isArray(e.arguments)
           ? e.arguments.map(String)
@@ -151,7 +170,7 @@ function loadCcdb(path) {
   return rec;
 }
 
-function findCcdb(dir) {
+function findCcdb(dir: string) {
   // 被检目录向上逐级；各级兼看相邻 build/linux-check 类子目录
   for (let d = dir; ; d = dirname(d)) {
     for (const p of [join(d, "compile_commands.json"), join(d, "build", "linux-check", "compile_commands.json")])
@@ -160,7 +179,7 @@ function findCcdb(dir) {
   }
 }
 
-async function cCheck(file, cmds) {
+async function cCheck(file: string, cmds: string[]) {
   let lead = cmds;
   let args = ["-fsyntax-only", file];
   const ccdb = findCcdb(dirname(file));
@@ -171,7 +190,7 @@ async function cCheck(file, cmds) {
     } catch {
       real = resolve(file);
     }
-    const { ents } = loadCcdb(ccdb);
+    const { ents }: { ents: CcdbEnt[] } = loadCcdb(ccdb);
     const self = ents.find((e) => e.real === real);
     const nb = self ? null : ents.find((e) => dirname(e.real) === dirname(real)); // 本文件条目优先；无则借同目录邻居（异目录条目不借）
     if (self) {
@@ -183,7 +202,7 @@ async function cCheck(file, cmds) {
   }
   const r = await firstRun(lead, args);
   const v = r && !r.ok ? cFail(r.out) : null;
-  return v ? `${r.cmd} -fsyntax-only FAIL: ${v}` : null;
+  return v ? `${(r as { cmd: string }).cmd} -fsyntax-only FAIL: ${v}` : null; // v 真值蕴含 r 非空（185 行同源条件）
 }
 
 // —— D. 工程条件臂（2026-12-28）——.ts 被编文件 realpath（穿透部署软链回源仓）向上找到 tsconfig.json/biome.json **且** PATH 上对应
@@ -194,7 +213,7 @@ async function cCheck(file, cmds) {
 // tsconfig 目录后与被编文件 realpath 相等才裁）；无本文件 error 行（含 rc≠0 零命中）＝该文件本轮无违规→复位 dedup 键＋静默
 //（显式绕开 dedupReport 整输出兜底，禁整输出照报）。biome 臂：check <被编文件>（cwd=biome.json 目录，15s 预算），rc≠0 走
 // dedupReport（指纹 /\S/ 全行）。指纹 regex 钉死：tsc/biome /\S/（hit 集合喂入，天然不走整输出兜底）
-function nearConf(dir, name) {
+function nearConf(dir: string, name: string) {
   // 向上逐级找同名配置，返回配置所在目录（根止；缺→null）
   for (let d = dir; ; d = dirname(d)) {
     if (existsSync(join(d, name))) return d;
@@ -202,8 +221,8 @@ function nearConf(dir, name) {
   }
 }
 
-async function projCheck(file) {
-  const parts = [];
+async function projCheck(file: string) {
+  const parts: string[] = [];
   let real: string;
   try {
     real = realpathSync(file);
@@ -246,9 +265,9 @@ async function projCheck(file) {
   return parts;
 }
 
-async function check(file) {
+async function check(file: string) {
   if (!existsSync(file)) return null; // 写后即删竞态：无对象可查即静默（py wrapper FileNotFoundError→0 同语义，防 lint 层假 FAIL）
-  const parts = [];
+  const parts: string[] = [];
   if (/\.sh$/i.test(file)) {
     const [r, sc, sf] = await Promise.all([
       run("bash", ["-n", file]),
@@ -307,16 +326,16 @@ async function check(file) {
 
 export default {
   id: "syntax-check",
-  async setup(ctx) {
+  async setup(ctx: Ctx) {
     // Kill switch: SYNTAX_CHECK_OFF=1 → setup 注册零 hook（插件惰性）。全兄弟同款豁免纪律。
     if (process.env.SYNTAX_CHECK_OFF === "1") return;
-    await ctx.tool.hook("execute.after", async (event) => {
+    await ctx.tool.hook("execute.after", async (event: HookEvent) => {
       try {
         // 异步 handler 全身容错（兄弟同款纪律）：payload drift 只允许静默跳过
         if (event?.status !== "completed") return;
         const tool = String(event?.tool || "");
         if (tool !== "write" && tool !== "edit" && tool !== "batch_edit") return; // Req: BEDIT1
-        const a = event?.input && typeof event.input === "object" ? event.input : {};
+        const a: Record<string, unknown> = event?.input && typeof event.input === "object" ? event.input : {};
         const EXT = /\.(sh|py|mjs|cjs|ts|mts|cts|c|cpp|cc|cxx)$/i;
         // batch_edit（Req: BEDIT1）：无合法顶层路径键，取首个命中扩展名的 edits 路径
         // （防诱饵键短路，评审 F1；多条同批逐一检查留待需要再扩）
