@@ -13,7 +13,7 @@
 // SILICON_GUARD_TEST_HOUR（0-23）为时段闸测试缝；未设用 server 本地时——02:00 调度
 // 窗语义须与 dream 引擎同机同 TZ 对齐。
 
-import { appendFileSync, mkdirSync } from "node:fs"
+import { appendFileSync, mkdirSync } from "node:fs";
 
 export default {
   id: "silicon-guard",

@@ -11,13 +11,13 @@
 // WT_FORMULA 引 strategy 插件）暂驻本层——L2 已知债，升级条件＝首个非 opencode adapter
 // 接入时加文案注入缝；本单禁为缝扩 diff。
 
-import { execFile } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs"
-import { basename, dirname, resolve } from "node:path"
+import { execFile } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 
 const capFifo = (c, max = 1024) => {
-  if (c.size > max) c.delete(c.keys().next().value)
-}
+  if (c.size > max) c.delete(c.keys().next().value);
+};
 
 const DEBUG = process.env.GIT_GUARD_DEBUG === "1";
 const tmpEnv = process.env.TMPDIR || "";
@@ -44,7 +44,9 @@ const WT_RULE = `worktree 铁律：须 ../\${REPO}__wt-\${TYPE}-\${BRIEF}__\${MM
 const WT_FORMULA = `name 铁律公式：<REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[-4位随机]（例 coding-gates__wt-fix-bug__12240935-ab12），或 TYPE-BRIEF 编码（例 fix-login，strategy 插件代铸全公式落位），禁斜杠禁空白。`;
 const WT_CREATE_DENY = (detail, dual) =>
   `[git-guard] worktree_create ${detail}。${WT_FORMULA}` +
-  (dual ? `双出路：①改字面 name 直调本工具；②改走 shell 面 git worktree add ../<合规name> -b wt/<branch>（命令面守卫可见、janitor 可代管）。` : ``) +
+  (dual
+    ? `双出路：①改字面 name 直调本工具；②改走 shell 面 git worktree add ../<合规name> -b wt/<branch>（命令面守卫可见、janitor 可代管）。`
+    : ``) +
   `${KILL}`;
 
 // -b/-B/--prefix 后跟一个值参数，取路径时须连值一起跳过
@@ -59,12 +61,19 @@ const wtNameOk = (name) => !name.includes("/") && !/\s/.test(name) && WT_NAME_RE
 // 命中即放行（strategy 代铸公式树并 jsonl 入册，工具腿不再登记内存册）；漂移由
 // tests/wt-name-cases.tsv 共享夹具钉住（F7）
 const encodingOk = (name) =>
-  !/\s/.test(name) && !name.includes("/") && !name.includes("..") && !name.includes("__wt-") && name.length <= 200 &&
-  name.includes("-") && name.indexOf("-") > 0 && name.indexOf("-") < name.length - 1;
+  !/\s/.test(name) &&
+  !name.includes("/") &&
+  !name.includes("..") &&
+  !name.includes("__wt-") &&
+  name.length <= 200 &&
+  name.includes("-") &&
+  name.indexOf("-") > 0 &&
+  name.indexOf("-") < name.length - 1;
 // strategy 在场探针（终闸 A 册 W1）：编码名放行依赖 gy-worktree-strategy 代铸——部署面
 // 缺席（未装/未重启）时放行会让 core 按原名落非公式树且两册全盲（游离清理体系），照旧拦＋教公式。
 // 探针＝部署面文件存在性；文件在场但插件加载失败的 restart 窗口与 F6 落位盲区同级挂账
-const STRATEGY_TS = process.env.WT_STRATEGY_TS || `${process.env.HOME}/.config/opencode/plugins/gy-worktree-strategy.ts`;
+const STRATEGY_TS =
+  process.env.WT_STRATEGY_TS || `${process.env.HOME}/.config/opencode/plugins/gy-worktree-strategy.ts`;
 const strategyPresent = () => existsSync(STRATEGY_TS);
 
 // worktree add 命令 → 路径 token（跳过旗标及旗标值）；无路径返回 ""
@@ -197,8 +206,10 @@ const porcelainPath = (l) => {
 const isNoisePath = (p) => {
   const n = String(p).replace(/\\/g, "/");
   return (
-    n === ".review-loop" || n.startsWith(".review-loop/") ||
-    n === ".agent-experiences" || n.startsWith(".agent-experiences/")
+    n === ".review-loop" ||
+    n.startsWith(".review-loop/") ||
+    n === ".agent-experiences" ||
+    n.startsWith(".agent-experiences/")
   );
 };
 
@@ -209,8 +220,10 @@ const wtRegisterPathsOf = (res) => {
   const r = res && typeof res === "object" ? res : {};
   const texts = [];
   if (typeof r.output === "string") texts.push(r.output); // 形状①：output 串
-  if (r.metadata && typeof r.metadata === "object" && typeof r.metadata.output === "string") texts.push(r.metadata.output); // 形状②
-  if (Array.isArray(r.content)) for (const c of r.content) if (c?.type === "text" && typeof c.text === "string") texts.push(c.text); // 形状③ 文本块
+  if (r.metadata && typeof r.metadata === "object" && typeof r.metadata.output === "string")
+    texts.push(r.metadata.output); // 形状②
+  if (Array.isArray(r.content))
+    for (const c of r.content) if (c?.type === "text" && typeof c.text === "string") texts.push(c.text); // 形状③ 文本块
   const out: string[] = [];
   for (const t of texts) {
     const re = /^WT-REGISTER:(.+)$/gm; // 行锚：父目录含空白也不截断
@@ -224,7 +237,8 @@ const wtRegisterPathsOf = (res) => {
 //（F6——strategy 走 server 内部 git 不经 bash，execute 面全盲）；本侧只读＋折叠＋代清。
 // 路径与写侧同源（WT_FAMILY_REGISTRY 测试缝，缺省 XDG 数据目录）；撕裂/坏行跳过
 //（O_APPEND 短行并发写可能交错）；防伪同 WT-REGISTER 腿（basename 过 wtNameOk＋主仓父目录同侧）
-const REG_PATH = process.env.WT_FAMILY_REGISTRY ||
+const REG_PATH =
+  process.env.WT_FAMILY_REGISTRY ||
   `${process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`}/opencode/wt-family-registry.jsonl`;
 export { REG_PATH };
 const regAppend = (row) => {
@@ -241,9 +255,18 @@ const regLiveRows = () => {
     for (const l of readFileSync(REG_PATH, "utf8").split("\n")) {
       if (!l.trim()) continue;
       let r: { op?: string; path?: string; root?: string; ts?: number };
-      try { r = JSON.parse(l); } catch { continue; } // 撕裂尾行/坏行跳过（容忍契约）
+      try {
+        r = JSON.parse(l);
+      } catch {
+        continue;
+      } // 撕裂尾行/坏行跳过（容忍契约）
       // 字段类型防伪（终闸 B6）：create 行 root/ts 类型不对即弃行——坏行 TypeError 瘫痪整轮 sweep／NaN 比较绕过龄宽限
-      if (r && (r.op === "tombstone" || (r.op === "create" && typeof r.root === "string" && typeof r.ts === "number")) && typeof r.path === "string") out.set(r.path, r);
+      if (
+        r &&
+        (r.op === "tombstone" || (r.op === "create" && typeof r.root === "string" && typeof r.ts === "number")) &&
+        typeof r.path === "string"
+      )
+        out.set(r.path, r);
     }
   } catch (e) {
     if (e?.code !== "ENOENT") logF(`[${new Date().toISOString()}] registry read error: ${e?.message}`);
@@ -278,7 +301,14 @@ const sweepRegistry = async () => {
         continue;
       }
       const st = await gitQuiet(["-C", absp, "status", "--porcelain"]);
-      const dirty = st === null ? ["eval-lost"] : String(st).split("\n").filter((l) => l.trim() !== "").map(porcelainPath).filter((p) => !isNoisePath(p));
+      const dirty =
+        st === null
+          ? ["eval-lost"]
+          : String(st)
+              .split("\n")
+              .filter((l) => l.trim() !== "")
+              .map(porcelainPath)
+              .filter((p) => !isNoisePath(p));
       let same = null;
       if (!dirty.length && existsSync(r.root)) {
         const tip = await gitQuiet(["-C", r.root, "rev-parse", "HEAD"]);
@@ -304,11 +334,14 @@ export { sweepRegistry };
 // git add 冲突标记咽喉闸：add 是入库咽喉，化石标记（<{7}/>{7} 起行）在此拦，孤立
 // ======= 是 setext/RST 分隔线放行；判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41
 const CONFLICT_LINE = /^<{7}( |$)|^>{7}( |$)/;
-const denyAdd = (p, hits) => `[git-guard] git add 拦截：${p} 第 ${hits.slice(0, 5).join(",")}${hits.length > 5 ? ` +${hits.length - 5}` : ""} 行含化石冲突标记（<<<<<<< / >>>>>>>）。解法：两侧条目取并集后清除全部标记行再入库（判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41）。${KILL}`;
+const denyAdd = (p, hits) =>
+  `[git-guard] git add 拦截：${p} 第 ${hits.slice(0, 5).join(",")}${hits.length > 5 ? ` +${hits.length - 5}` : ""} 行含化石冲突标记（<<<<<<< / >>>>>>>）。解法：两侧条目取并集后清除全部标记行再入库（判例 INDEX 20261113-122423-d596 / 20261109-200732-8d41）。${KILL}`;
 const markerHits = (abs) => {
   try {
     if (statSync(abs).size > 8_388_608) return []; // shortcut: >8MB 不整读防宿主 OOM，升级条件：大文件带标记漏拦事故
-    return readFileSync(abs, "utf8").split(/\r?\n/).flatMap((l, i) => (CONFLICT_LINE.test(l) ? [i + 1] : []));
+    return readFileSync(abs, "utf8")
+      .split(/\r?\n/)
+      .flatMap((l, i) => (CONFLICT_LINE.test(l) ? [i + 1] : []));
   } catch (e) {
     if (e?.code === "ENOENT") dbg(`anchor-miss ${abs}`); // 目录锚落空可观测（ag-276e7d），不再静默
     return []; // 已删/目录读不到：跳过不误拦
@@ -354,11 +387,16 @@ const checkAdd = async (frag, sess, cwd = "") => {
   else dir = cwd && sess ? resolve(sess, cwd) : sess;
   if (!dir) return "";
   const toks = frag.trim().split(/\s+/);
-  const explicit = []; let afterDD = false;
-  const ai = toks.indexOf("add"); if (ai === -1) return ""; // 无 add 位置 token：词序列误中（如 grep "git add"）非真 add
+  const explicit = [];
+  let afterDD = false;
+  const ai = toks.indexOf("add");
+  if (ai === -1) return ""; // 无 add 位置 token：词序列误中（如 grep "git add"）非真 add
   for (let i = ai + 1; i < toks.length; i++) {
     const x = toks[i];
-    if (!afterDD && x === "--") { afterDD = true; continue; }
+    if (!afterDD && x === "--") {
+      afterDD = true;
+      continue;
+    }
     if (!afterDD && x.startsWith("-")) continue;
     const p = /^(".*"|'.*')$/.test(x) ? x.slice(1, -1) : x; // LLM 文本≠shell 分词：对称引号脱引号
     if (p === "." || p === "./" || /[$*?[{~`]/.test(p)) return scanStatus(dir); // glob/brace/变量/命令替换/tilde 非静态 → 全扫描
@@ -412,23 +450,27 @@ const numstatFold = (l) => {
 };
 // numstat 折叠求和（dirtySet/stagedSet 共用，防两处漂移）；git 失败 → null
 const numstatSum = async (root, ref) => {
-  let files = 0, lines = 0;
+  let files = 0,
+    lines = 0;
   const num = await gitQuiet(["-C", root, "-c", "core.quotepath=false", "diff", "--numstat", ref]);
   if (num === null) return null;
   for (const l of num.split("\n")) {
     const e = numstatFold(l);
     if (!e || isNoisePath(e.path)) continue;
-    files++; lines += e.add + e.del;
+    files++;
+    lines += e.add + e.del;
   }
   return { files, lines };
 };
 // 全仓脏集：tracked numstat（vs HEAD 含 staged）＋untracked porcelain 整集；unborn
 // HEAD 退化为全按 porcelain 计不抛错；status 失联 → null（调用方 fail-open）
 const dirtySet = async (root) => {
-  let files = 0, lines = 0;
+  let files = 0,
+    lines = 0;
   const tracked = await numstatSum(root, "HEAD");
   if (tracked !== null) {
-    files += tracked.files; lines += tracked.lines;
+    files += tracked.files;
+    lines += tracked.lines;
   }
   const st = await gitQuiet(["-C", root, "-c", "core.quotepath=false", "status", "--porcelain", "-uall"]);
   if (st === null) return null;
@@ -437,7 +479,8 @@ const dirtySet = async (root) => {
     if (!l.trim()) continue;
     const p = porcelainPath(l);
     if (isNoisePath(p)) continue;
-    if (unborn || l.startsWith("?? ")) { // 正常仓只补 "??"（tracked 已在 numstat）；unborn 全计
+    if (unborn || l.startsWith("?? ")) {
+      // 正常仓只补 "??"（tracked 已在 numstat）；unborn 全计
       files++;
       lines += untrackedLines(resolve(root, p));
     }
@@ -472,7 +515,8 @@ const editGateDecide = async (touched, sess) => {
     const root = await repoRootOf(dirname(abs), cache);
     if (root) roots.add(root);
   }
-  for (const root of roots) { // batch_edit 多仓逐判，任一仓超限即拦
+  for (const root of roots) {
+    // batch_edit 多仓逐判，任一仓超限即拦
     if (await isWorktreeEnv(root)) continue; // worktree env 恒放行
     const d = await dirtySet(root);
     if (d === null) continue; // 评估异常 fail-open
@@ -514,7 +558,11 @@ const checkCommitFace = async (cmd, sess, oneShot) => {
   // merge --squash 在途（写 SQUASH_MSG）／冲突合并续提交（MERGE_MSG）：staged＝
   // sanctioned 整合集（worktree 并主家规流），放行——拆两步提交是自然写法（B 册 F1）
   const gd = await gitQuiet(["-C", root, "rev-parse", "--git-dir"]);
-  if (gd !== null && (existsSync(resolve(root, gd.trim(), "SQUASH_MSG")) || existsSync(resolve(root, gd.trim(), "MERGE_MSG")))) return "";
+  if (
+    gd !== null &&
+    (existsSync(resolve(root, gd.trim(), "SQUASH_MSG")) || existsSync(resolve(root, gd.trim(), "MERGE_MSG")))
+  )
+    return "";
   const d = oneShot ? await dirtySet(root) : await numstatSum(root, "--cached"); // --cached 对 unborn HEAD 即对空树（实测可用）
   if (d === null) return ""; // 评估异常 fail-open
   if (WTG_TRIVIAL(d)) return "";
@@ -526,16 +574,30 @@ export { checkFrag, checkCommit, checkAdd, checkCommitFace, cdTargetOf };
 // ②--all／-a 系旗标（-am/-uia）③--include[=]——皆「执行时才暂存」的 one-shot 形态
 //（before 快照 staged 必空）。值参吞值：对称引号值跨 token 吞至闭引号（-m 多词消息
 // 不得误判——case f 兼容前提），全命令 token 走（同 checkCommit 口径）
-const COMMIT_VALUE_FLAGS = new Set(["-m", "--message", "-F", "--file", "-C", "-c", "--reedit-message", "--author", "--date", "--fixup", "--squash"]);
+const COMMIT_VALUE_FLAGS = new Set([
+  "-m",
+  "--message",
+  "-F",
+  "--file",
+  "-C",
+  "-c",
+  "--reedit-message",
+  "--author",
+  "--date",
+  "--fixup",
+  "--squash",
+]);
 const commitScan = (cmd) => {
   const toks = String(cmd).trim().split(/\s+/);
   const ci = toks.indexOf("commit");
   if (ci === -1) return null;
   const out = { pathspec: false, oneShotFlag: false };
-  let quote = "", expectVal = false;
+  let quote = "",
+    expectVal = false;
   for (let i = ci + 1; i < toks.length; i++) {
     const x = toks[i];
-    if (quote) { // 引号值未闭：吞至闭引号 token
+    if (quote) {
+      // 引号值未闭：吞至闭引号 token
       if (x.endsWith(quote)) quote = "";
       continue;
     }
@@ -545,7 +607,8 @@ const commitScan = (cmd) => {
       continue;
     }
     if (x.startsWith("-")) {
-      if (x === "--all" || /^-[a-z]*a[a-z]*$/i.test(x) || x === "--include" || x.startsWith("--include=")) out.oneShotFlag = true;
+      if (x === "--all" || /^-[a-z]*a[a-z]*$/i.test(x) || x === "--include" || x.startsWith("--include="))
+        out.oneShotFlag = true;
       if (COMMIT_VALUE_FLAGS.has(x) || /^-[a-z]*[mCFcS]$/i.test(x) || x === "--include") expectVal = true; // -am/-cm 组合旗标尾值参同吞
       continue;
     }
@@ -564,7 +627,10 @@ const isCommitCmd = (t) => {
   let expectVal = false;
   for (let i = gi + 1; i < toks.length; i++) {
     const x = toks[i];
-    if (expectVal) { expectVal = false; continue; }
+    if (expectVal) {
+      expectVal = false;
+      continue;
+    }
     if (x.startsWith("-")) {
       if (GIT_GLOBAL_VALUE_FLAGS.has(x)) expectVal = true;
       continue;
@@ -586,4 +652,17 @@ const gitCOf = (cmd) => {
 };
 export { isCommitCmd };
 export { WT_CREATE_DENY };
-export { wtNameOk, encodingOk, strategyPresent, worktreePathFromAdd, wtCreateNamesOf, wtRegisterPathsOf, porcelainPath, isNoisePath, gitQuiet, logF, dbg, capFifo };
+export {
+  wtNameOk,
+  encodingOk,
+  strategyPresent,
+  worktreePathFromAdd,
+  wtCreateNamesOf,
+  wtRegisterPathsOf,
+  porcelainPath,
+  isNoisePath,
+  gitQuiet,
+  logF,
+  dbg,
+  capFifo,
+};

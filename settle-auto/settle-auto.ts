@@ -19,15 +19,15 @@
 // SETTLE_AUTO_IDLE_MIN_S（默认 10，e2e 用 0）、SETTLE_AUTO_NUDGE_COOLDOWN_S（默认 1800）、
 // SETTLE_AUTO_CMD（默认 silicon-memory，e2e 指向桩脚本）为测试缝。
 
-import { execFile } from "node:child_process"
-import { appendFileSync, mkdirSync } from "node:fs"
+import { execFile } from "node:child_process";
+import { appendFileSync, mkdirSync } from "node:fs";
 
 // 纯规划者判定（review-loop-trigger 同款）：规划者非任务 owner，不代跑 settle
-const PLANISH = /prometheus|plan builder|plan consultant|plan critic|plan mode|^plan$/i
+const PLANISH = /prometheus|plan builder|plan consultant|plan critic|plan mode|^plan$/i;
 
 const capFifo = (c, max = 4096) => {
-  if (c.size > max) c.delete(c.keys().next().value)
-}
+  if (c.size > max) c.delete(c.keys().next().value);
+};
 
 export default {
   id: "settle-auto",
@@ -79,7 +79,10 @@ export default {
             const dur = Date.now() - t0;
             if (err) {
               const why = err.killed ? `timeout sig=${err.signal ?? "?"}` : `rc=${err.code ?? "?"}`;
-              const tail = String(stderr ?? "").trim().replace(/\s+/g, " ").slice(0, 160);
+              const tail = String(stderr ?? "")
+                .trim()
+                .replace(/\s+/g, " ")
+                .slice(0, 160);
               logF(`[${new Date().toISOString()}] settle failed sid=${sid}: ${why} ${dur}ms stderr=${tail}`);
               resolve(null);
               return;
@@ -132,9 +135,7 @@ export default {
 
         nudgedAt.set(id, Date.now());
         capFifo(nudgedAt, 1024);
-        const lines = actions
-          .map((a) => `- ${a.skill}/${a.action}: ${a.hint || ""}`)
-          .join("\n");
+        const lines = actions.map((a) => `- ${a.skill}/${a.action}: ${a.hint || ""}`).join("\n");
         await ctx.session.prompt({
           sessionID: id,
           text:
@@ -175,7 +176,9 @@ export default {
             if (prev) clearTimeout(prev);
             const t = setTimeout(() => {
               idleTimers.delete(id);
-              evaluateIdle(id).catch((e) => logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${e?.message}`));
+              evaluateIdle(id).catch((e) =>
+                logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${e?.message}`),
+              );
             }, IDLE_MIN_MS);
             if (t && typeof t.unref === "function") t.unref();
             idleTimers.set(id, t);

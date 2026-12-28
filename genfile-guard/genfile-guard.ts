@@ -56,10 +56,8 @@ export default {
       if (segs.includes("outputs")) return "outputs/ 生成物目录";
       // .codegraph 是符号链接：raw 含该段的 ".." 穿越在 fs 语义上仍落其目标内，
       // 按 raw（预折叠）段判定——词汇折叠反而漏拦
-      if (String(raw).replace(/\\/g, "/").split("/").includes(".codegraph"))
-        return ".codegraph 生成索引符号链接";
-      if (folded === "daily/INDEX.md" || folded.endsWith("/daily/INDEX.md"))
-        return "daily/INDEX.md 索引生成物";
+      if (String(raw).replace(/\\/g, "/").split("/").includes(".codegraph")) return ".codegraph 生成索引符号链接";
+      if (folded === "daily/INDEX.md" || folded.endsWith("/daily/INDEX.md")) return "daily/INDEX.md 索引生成物";
       return "";
     };
 

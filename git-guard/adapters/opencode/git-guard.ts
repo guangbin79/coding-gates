@@ -59,15 +59,34 @@
 // GIT_GUARD_DEBUG=1 → 评估行落 <TMPDIR||/tmp>/opencode/git-guard/guard-debug.log。
 // GIT_GUARD_IDLE_MIN_S（默认 10）、GIT_GUARD_NUDGE_COOLDOWN_S（默认 1800）为 e2e 缝。
 
-import { existsSync } from "node:fs"
-import { basename, dirname, resolve } from "node:path"
+import { existsSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import {
-  capFifo, dbg, encodingOk, gitQuiet, isCommitCmd, isNoisePath, isNoiseTouched,
-  logF, porcelainPath, strategyPresent, sweepRegistry, touchedPathsOf,
-  wtCreateNamesOf, wtNameOk, wtRegisterPathsOf, worktreePathFromAdd,
-  checkAdd, checkCommit, checkCommitFace, checkFrag, cdTargetOf, commitScan,
-  editGateDecide, WT_CREATE_DENY,
-} from "../../core/git-guard-core"
+  capFifo,
+  dbg,
+  encodingOk,
+  gitQuiet,
+  isCommitCmd,
+  isNoisePath,
+  isNoiseTouched,
+  logF,
+  porcelainPath,
+  strategyPresent,
+  sweepRegistry,
+  touchedPathsOf,
+  wtCreateNamesOf,
+  wtNameOk,
+  wtRegisterPathsOf,
+  worktreePathFromAdd,
+  checkAdd,
+  checkCommit,
+  checkCommitFace,
+  checkFrag,
+  cdTargetOf,
+  commitScan,
+  editGateDecide,
+  WT_CREATE_DENY,
+} from "../../core/git-guard-core";
 
 export default {
   id: "git-guard",
@@ -179,9 +198,16 @@ export default {
           }
           const st = await gitQuiet(["-C", absp, "status", "--porcelain"]);
           if (st === null) continue; // TOCTOU：仓失联，下轮再看
-          const realDirty = st.split("\n").filter((l) => l.trim() !== "").map(porcelainPath).filter((p) => !isNoisePath(p));
+          const realDirty = st
+            .split("\n")
+            .filter((l) => l.trim() !== "")
+            .map(porcelainPath)
+            .filter((p) => !isNoisePath(p));
           if (realDirty.length) {
-            nudges.push({ absp, why: `树未净（未提交：${realDirty.slice(0, 3).join(",")}${realDirty.length > 3 ? ` +${realDirty.length - 3}` : ""}）` });
+            nudges.push({
+              absp,
+              why: `树未净（未提交：${realDirty.slice(0, 3).join(",")}${realDirty.length > 3 ? ` +${realDirty.length - 3}` : ""}）`,
+            });
             continue;
           }
           // 树一致判定：主干 HEAD 树 == 分支树 → 分支零独有内容，-D 零丢失
@@ -232,7 +258,8 @@ export default {
         const a = event?.input && typeof event.input === "object" ? event.input : {};
         const touched = touchedPathsOf(a, tool0).filter((p) => !isNoiseTouched(p));
         let eblock = "";
-        if (touched.length) { // 纯自噪声路径放行（janitor 同口径）
+        if (touched.length) {
+          // 纯自噪声路径放行（janitor 同口径）
           try {
             eblock = await editGateDecide(touched, await sessDirOf(event?.sessionID || ""));
           } catch (e) {
@@ -256,11 +283,13 @@ export default {
         try {
           for (const c of wtCreateNamesOf(String(event.input.code))) {
             if (c.kind === "lit" && (wtNameOk(c.name) || (strategyPresent() && encodingOk(c.name)))) {
-              if (wtNameOk(c.name)) names.push(c.name); // 全公式：内存册照旧；编码名走 encNames（jsonl 由 strategy 侧另录，防双册幻影）
+              if (wtNameOk(c.name))
+                names.push(c.name); // 全公式：内存册照旧；编码名走 encNames（jsonl 由 strategy 侧另录，防双册幻影）
               else encNames.push(c.name);
               continue;
             }
-            if (c.kind === "ind") dbg(`anchor-fallback wt-create name 间接，无法静态取字面: ${String(event.input.code).slice(0, 80)}`);
+            if (c.kind === "ind")
+              dbg(`anchor-fallback wt-create name 间接，无法静态取字面: ${String(event.input.code).slice(0, 80)}`);
             if (c.kind === "ind") wblock = WT_CREATE_DENY("name 为变量间接，无法静态校验", true);
             else if (c.kind === "lit") wblock = WT_CREATE_DENY(`name「${c.name}」不合公式`, false);
             else wblock = WT_CREATE_DENY("缺 name 实参——工具生成名必非公式（确定违规）", false);
@@ -274,12 +303,16 @@ export default {
           throw new Error(wblock);
         }
         if (encNames.length)
-          logF(`[${new Date().toISOString()}] native worktree_create encoding accepted names=${encNames.join(",")} (strategy-owned, jsonl 入册) sid=${event?.sessionID ?? "MISSING"}`);
+          logF(
+            `[${new Date().toISOString()}] native worktree_create encoding accepted names=${encNames.join(",")} (strategy-owned, jsonl 入册) sid=${event?.sessionID ?? "MISSING"}`,
+          );
         if (names.length) {
           // F6 挂账：config 未部署期工具面落位盲区——name 合规放行，但落位由全局
           // worktree.directory=".." 保合规，未部署期可能落 opencode 内部存储；
           // 留痕升级条件＝发现落位漂移实例
-          logF(`[${new Date().toISOString()}] native worktree_create allowed names=${names.join(",")} sid=${event?.sessionID ?? "MISSING"}`);
+          logF(
+            `[${new Date().toISOString()}] native worktree_create allowed names=${names.join(",")} sid=${event?.sessionID ?? "MISSING"}`,
+          );
           if (event?.sessionID) {
             try {
               await registerWtCreate(event.sessionID, names);
@@ -326,7 +359,10 @@ export default {
         // 目录态线性扫描：cd 片段更新目录态、add 片段消费当前态（即本片段前最后一个
         // cd）；锚解析在 checkAdd；无 sessionID 时静态 cd 锚仍生效（ag-276e7d）
         if (!block && /\bgit\s+add\b/.test(cmd)) {
-          if (!event?.sessionID) logF(`[${new Date().toISOString()}] add-gate: bash before 无 sessionID，仅 cd 锚生效（可观测性，同 saw-add 缝）`);
+          if (!event?.sessionID)
+            logF(
+              `[${new Date().toISOString()}] add-gate: bash before 无 sessionID，仅 cd 锚生效（可观测性，同 saw-add 缝）`,
+            );
           const sess = await sessDirOf(event.sessionID || ""); // 会话目录一次解析注入（ag-6b2cc04d：dir 注入式签名）
           let cwd = ""; // ""=未见静态 cd → checkAdd 回退会话目录
           for (const frag of cmd.split(/\r?\n|&&|\|\||;|\||&/)) {
@@ -345,7 +381,9 @@ export default {
         // 可观测性：worktree add 命令的 hook 触发与 sessionID 在场性（bash before 事件
         // 是否携带 sessionID 未实证——req-gate 实证仅覆盖 write 面，2026-12-09）
         if (/\bgit\s+worktree\s+add\b/.test(cmd)) {
-          logF(`[${new Date().toISOString()}] janitor saw-add sid=${event?.sessionID ?? "MISSING"} cmd=${cmd.slice(0, 60)}`);
+          logF(
+            `[${new Date().toISOString()}] janitor saw-add sid=${event?.sessionID ?? "MISSING"} cmd=${cmd.slice(0, 60)}`,
+          );
         }
         // janitor 注册 await 进钩子内——钩子上下文丢弃悬空 promise（2026-12-09 实证：
         // void registerWorktree 在 before/after 两面都静默失效，req-gate 的 await 模式正常）
@@ -372,7 +410,10 @@ export default {
         // 触发留痕（ocr r1）：本腿建于 after 面——2026-12-09 实弹该面对 bash 未实证触发（见头部④），
         // saw 行证实/证伪派发，防腿静默 no-op（janitor saw-add 同款）
         const cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
-        if (/\bwt-new\b/.test(cmd)) logF(`[${new Date().toISOString()}] wt-new after-face saw sid=${event.sessionID} cmd=${cmd.slice(0, 60).replace(/\s+/g, " ")}`); // 压行防日志多行注入（C册 r1）
+        if (/\bwt-new\b/.test(cmd))
+          logF(
+            `[${new Date().toISOString()}] wt-new after-face saw sid=${event.sessionID} cmd=${cmd.slice(0, 60).replace(/\s+/g, " ")}`,
+          ); // 压行防日志多行注入（C册 r1）
         await registerWtNew(event.sessionID, event?.result);
       } catch (e) {
         logF(`[${new Date().toISOString()}] wt-new after-face evaluation failed, fail-open: ${e?.message}`);
@@ -396,7 +437,9 @@ export default {
             if (prev) clearTimeout(prev);
             const t = setTimeout(() => {
               idleTimers.delete(id);
-              evaluateClean(id).catch((e) => logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${e?.message}`));
+              evaluateClean(id).catch((e) =>
+                logF(`[${new Date().toISOString()}] eval crashed sid=${id}: ${e?.message}`),
+              );
               sweepRegistry().catch((e) => logF(`[${new Date().toISOString()}] registry sweep crashed: ${e?.message}`));
             }, IDLE_MIN_MS);
             if (t && typeof t.unref === "function") t.unref();

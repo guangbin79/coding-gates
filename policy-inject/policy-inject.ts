@@ -11,30 +11,30 @@
 // payload drift / 读失败静默跳过（fail-open，禁掀翻 server）。
 // Kill switch: POLICY_INJECT_OFF=1 → setup 注册零 hook（全兄弟同款豁免纪律）。
 
-import { readFileSync, realpathSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export default {
   id: "policy-inject",
   async setup(ctx) {
-    if (process.env.POLICY_INJECT_OFF === "1") return // 零 hook 注册
-    if (typeof ctx?.session?.hook !== "function") return // 未知 ctx 形态（legacy 线）fail-open 不注册
+    if (process.env.POLICY_INJECT_OFF === "1") return; // 零 hook 注册
+    if (typeof ctx?.session?.hook !== "function") return; // 未知 ctx 形态（legacy 线）fail-open 不注册
     // 工件自定位：插件 realpath 兄弟 policy.md（review-loop-trigger 同款）
-    const policyPath = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "policy.md")
-    const seen = new Set() // 已注入会话 sid——每会话一次
+    const policyPath = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "policy.md");
+    const seen = new Set(); // 已注入会话 sid——每会话一次
     await ctx.session.hook("context", async (event) => {
       try {
-        const sid = event?.sessionID
-        if (typeof sid !== "string" || seen.has(sid)) return
-        seen.add(sid)
-        const body = readFileSync(policyPath, "utf8").trim() // 读时读证：免重装即时生效
+        const sid = event?.sessionID;
+        if (typeof sid !== "string" || seen.has(sid)) return;
+        seen.add(sid);
+        const body = readFileSync(policyPath, "utf8").trim(); // 读时读证：免重装即时生效
         if (body && Array.isArray(event?.system)) {
-          event.system.push({ type: "text", text: `[policy] ${body}` })
+          event.system.push({ type: "text", text: `[policy] ${body}` });
         }
       } catch {
         // fail-open：读失败/payload drift 静默跳过，禁掀翻 server
       }
-    })
+    });
   },
-}
+};

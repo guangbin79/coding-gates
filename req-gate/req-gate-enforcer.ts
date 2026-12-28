@@ -35,11 +35,11 @@
 // REQ_GATE_DEBUG=1: gate decisions (PASS/BLOCK) append to
 // <TMPDIR||/tmp>/opencode/req-gate/gate-debug.log; errors always append.
 
-import { appendFileSync, existsSync, mkdirSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 
 // 纯规划者判定（V2 形态）：V1 扫 user 消息的 info.agent——V2 user 消息不带 agent，
 // agent 落在 assistant 消息顶层与会话记录 s.agent 上；两处任一命中即免门。
-const PLANISH = /prometheus|plan builder|plan consultant|plan critic|plan mode|^plan$/i
+const PLANISH = /prometheus|plan builder|plan consultant|plan critic|plan mode|^plan$/i;
 
 export default {
   id: "req-gate-enforcer",
@@ -91,8 +91,12 @@ export default {
       const rd = RECORD_DIR.replace(/^\/+/, ""); // 与 fold 输出同形（无前导斜杠）
       return (
         (isAbs && (n === rd || n.startsWith(`${rd}/`))) ||
-        n === ".omo" || n.startsWith(".omo/") || n.includes("/.omo/") ||
-        n === ".req-gate" || n.startsWith(".req-gate/") || n.includes("/.req-gate/")
+        n === ".omo" ||
+        n.startsWith(".omo/") ||
+        n.includes("/.omo/") ||
+        n === ".req-gate" ||
+        n.startsWith(".req-gate/") ||
+        n.includes("/.req-gate/")
       );
     };
 
@@ -138,9 +142,7 @@ export default {
             ? a.edits
                 .map((e) => (e && typeof e === "object" ? e.path : ""))
                 .find((v) => typeof v === "string" && v && !isExemptPath(v)) ||
-              a.edits
-                .map((e) => (e && typeof e === "object" ? e.path : ""))
-                .find((v) => typeof v === "string" && v) ||
+              a.edits.map((e) => (e && typeof e === "object" ? e.path : "")).find((v) => typeof v === "string" && v) ||
               ""
             : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) ||
               argPath(a, 0);
@@ -155,9 +157,7 @@ export default {
           try {
             const all = await ctx.session.context({ sessionID: id });
             const msgs = Array.isArray(all) ? all.slice(-5) : [];
-            planish = msgs.some(
-              (m) => m?.type === "assistant" && PLANISH.test(String(m?.agent || "")),
-            );
+            planish = msgs.some((m) => m?.type === "assistant" && PLANISH.test(String(m?.agent || "")));
           } catch {
             /* 消息读取失败 → planish 退化为仅 session.agent，不放大放行面 */
           }

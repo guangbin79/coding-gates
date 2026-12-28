@@ -43,200 +43,209 @@
 // - Kill switch：RESTART_RESUME_OFF=1 → 不记账、boot 不恢复、不认领（名册原样留给后续 boot）。
 // - 测试缝：RESTART_RESUME_RETRY_MS（注入失败重试间隔 ms，默认 30000，单会话限 5 次重试）。
 
-import { appendFileSync, readdirSync, realpathSync, renameSync, statSync, watch, readFileSync, writeFileSync } from "node:fs"
-import { createHash } from "node:crypto"
-import { homedir } from "node:os"
-import { join } from "node:path"
+import {
+  appendFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  watch,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 const secsMs = (v, fallbackMs) => {
-  const n = Number.parseInt(String(v ?? ""), 10)
-  return Number.isSafeInteger(n) && n >= 0 ? n * 1000 : fallbackMs
-}
+  const n = Number.parseInt(String(v ?? ""), 10);
+  return Number.isSafeInteger(n) && n >= 0 ? n * 1000 : fallbackMs;
+};
 
 // pid 探活守卫（见头部「重启恢复」设计段）：写入进程仍活＝服务未重启，跳过恢复注入。
 // 不做 pid 复用防护：复用窗口内误判「活」仅漏一条提醒，可接受。
 const writerAlive = (pid) => {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false // 缺失/非法＝旧档，保守按死
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false; // 缺失/非法＝旧档，保守按死
   try {
-    process.kill(pid, 0)
-    return true
+    process.kill(pid, 0);
+    return true;
   } catch (e) {
-    return e?.code === "EPERM" // ESRCH＝死；EPERM＝他人进程仍活；其他异常保守按死
+    return e?.code === "EPERM"; // ESRCH＝死；EPERM＝他人进程仍活；其他异常保守按死
   }
-}
+};
 
-const INTERESTING = new Set(["opencode.json", "service.json", "package.json", "package-lock.json"])
-const interesting = (p) => INTERESTING.has(String(p).split("/").pop() || "") || p.includes("/plugins")
+const INTERESTING = new Set(["opencode.json", "service.json", "package.json", "package-lock.json"]);
+const interesting = (p) => INTERESTING.has(String(p).split("/").pop() || "") || p.includes("/plugins");
 
 export default {
   id: "config-restart-nudge",
   setup(ctx) {
-    if (process.env.RESTART_NUDGE_OFF === "1") return
+    if (process.env.RESTART_NUDGE_OFF === "1") return;
 
-    const root = process.env.RESTART_NUDGE_WATCH_DIR || join(homedir(), ".config/opencode")
-    const debounceMs = secsMs(process.env.RESTART_NUDGE_DEBOUNCE_S, 3_000)
-    const cooldownMs = secsMs(process.env.RESTART_NUDGE_COOLDOWN_S, 600_000)
+    const root = process.env.RESTART_NUDGE_WATCH_DIR || join(homedir(), ".config/opencode");
+    const debounceMs = secsMs(process.env.RESTART_NUDGE_DEBOUNCE_S, 3_000);
+    const cooldownMs = secsMs(process.env.RESTART_NUDGE_COOLDOWN_S, 600_000);
 
-    const stateDir = process.env.XDG_STATE_HOME || join(homedir(), ".local/state")
-    const logPath = join(stateDir, "opencode-restart-nudge.log")
+    const stateDir = process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
+    const logPath = join(stateDir, "opencode-restart-nudge.log");
     const log = (level, line) => {
       try {
-        appendFileSync(logPath, `${new Date().toISOString()} ${level} ${line}\n`)
+        appendFileSync(logPath, `${new Date().toISOString()} ${level} ${line}\n`);
       } catch {
         /* best-effort：日志失败绝不影响监视 */
       }
-    }
+    };
     const dbg = (line) => {
-      if (process.env.RESTART_NUDGE_DEBUG === "1") log("dbg", line)
-    }
+      if (process.env.RESTART_NUDGE_DEBUG === "1") log("dbg", line);
+    };
 
     // ---- 重启恢复：名册记账（boot 认领恢复见下，设计见头部）----
-    const rosterPath = join(stateDir, "opencode-restart-resume.json")
-    const claimPath = `${rosterPath}.claimed`
-    const resumeOff = process.env.RESTART_RESUME_OFF === "1"
-    const retryRaw = Number.parseInt(String(process.env.RESTART_RESUME_RETRY_MS ?? ""), 10)
-    const resumeRetryMs = Number.isSafeInteger(retryRaw) && retryRaw >= 0 ? retryRaw : 30_000
+    const rosterPath = join(stateDir, "opencode-restart-resume.json");
+    const claimPath = `${rosterPath}.claimed`;
+    const resumeOff = process.env.RESTART_RESUME_OFF === "1";
+    const retryRaw = Number.parseInt(String(process.env.RESTART_RESUME_RETRY_MS ?? ""), 10);
+    const resumeRetryMs = Number.isSafeInteger(retryRaw) && retryRaw >= 0 ? retryRaw : 30_000;
     const rosterRead = () => {
       try {
-        const v = JSON.parse(readFileSync(rosterPath, "utf8"))
-        return v && typeof v === "object" && !Array.isArray(v) ? v : {}
+        const v = JSON.parse(readFileSync(rosterPath, "utf8"));
+        return v && typeof v === "object" && !Array.isArray(v) ? v : {};
       } catch {
-        return {}
+        return {};
       }
-    }
+    };
     const rosterWrite = (sid, state) => {
-      if (resumeOff) return
+      if (resumeOff) return;
       try {
         // 跨进程 last-writer 丢更新缓解（尽力而为语义）：写前重读旧档，per-sid 新 ts 胜再原子写；
         // ts 单调 +1 保同 ms 内因果序（started→succeeded 同毫秒不丢终态，ocr 终修）
-        const roster = rosterRead()
-        const prev = roster[sid]
-        const ts = Math.max(Date.now(), (prev && typeof prev === "object" ? Number(prev.ts) || 0 : 0) + 1)
-        roster[sid] = { ts, state, pid: process.pid }
-        const tmp = `${rosterPath}.${process.pid}.tmp`
-        writeFileSync(tmp, JSON.stringify(roster))
-        renameSync(tmp, rosterPath)
+        const roster = rosterRead();
+        const prev = roster[sid];
+        const ts = Math.max(Date.now(), (prev && typeof prev === "object" ? Number(prev.ts) || 0 : 0) + 1);
+        roster[sid] = { ts, state, pid: process.pid };
+        const tmp = `${rosterPath}.${process.pid}.tmp`;
+        writeFileSync(tmp, JSON.stringify(roster));
+        renameSync(tmp, rosterPath);
       } catch {
         /* best-effort：记账失败＝该会话可能不被复活，可接受 */
       }
-    }
+    };
 
     // ---- watch 集构建：配置根 ＋ plugins 条目的 realpath 目录（symlink 源侧）----
-    const watchers = new Map() // dir -> FSWatcher
+    const watchers = new Map(); // dir -> FSWatcher
     const addWatch = (dir) => {
-      if (watchers.has(dir)) return
+      if (watchers.has(dir)) return;
       try {
         const w = watch(dir, { persistent: false }, (evType, filename) => {
-          if (!filename) return
-          const p = `${dir}/${filename}`
-          if (!interesting(p)) return
-          dbg(`change ${evType} ${p}`)
-          note(p)
-        })
+          if (!filename) return;
+          const p = `${dir}/${filename}`;
+          if (!interesting(p)) return;
+          dbg(`change ${evType} ${p}`);
+          note(p);
+        });
         w.on("error", (e) => {
-          log("error", `watcher ${dir}: ${e?.message}`)
+          log("error", `watcher ${dir}: ${e?.message}`);
           try {
-            w.close()
+            w.close();
           } catch {
             /* noop */
           }
-          watchers.delete(dir)
-          scan() // ocr#2：目录删除/拓扑迁移（worktree→master）后重建 watch 集，而非静默失能
-        })
-        watchers.set(dir, w)
+          watchers.delete(dir);
+          scan(); // ocr#2：目录删除/拓扑迁移（worktree→master）后重建 watch 集，而非静默失能
+        });
+        watchers.set(dir, w);
       } catch (e) {
-        log("error", `watch ${dir} failed: ${e?.message}`)
+        log("error", `watch ${dir} failed: ${e?.message}`);
       }
-    }
+    };
     const scan = () => {
-      addWatch(root)
+      addWatch(root);
       try {
-        const pdir = `${root}/plugins`
+        const pdir = `${root}/plugins`;
         for (const entry of readdirSync(pdir)) {
           try {
             // 终闸 Minor#2 修复：目录型 symlink（如 semantic-memory-tui → 外部源码目录）
             // 监视目标目录本身，文件型才 strip 到所在目录——否则源码编辑不可见
-            const real = realpathSync(join(pdir, String(entry)))
-            const st = statSync(real)
-            addWatch(st.isDirectory() ? real : real.replace(/\/[^/]+$/, ""))
+            const real = realpathSync(join(pdir, String(entry)));
+            const st = statSync(real);
+            addWatch(st.isDirectory() ? real : real.replace(/\/[^/]+$/, ""));
           } catch {
             /* 断链/瞬态条目：跳过 */
           }
         }
-        addWatch(realpathSync(pdir)) // 真实文件形态的插件（如 memory.ts）落在本目录
+        addWatch(realpathSync(pdir)); // 真实文件形态的插件（如 memory.ts）落在本目录
       } catch {
         /* 无 plugins 目录：仅监视配置根 */
       }
-    }
-    scan()
-    dbg(`watching: ${[...watchers.keys()].join(", ")}`)
+    };
+    scan();
+    dbg(`watching: ${[...watchers.keys()].join(", ")}`);
     if (!watchers.size) {
-      log("error", `no watchable dirs under ${root}; plugin inert`)
-      return
+      log("error", `no watchable dirs under ${root}; plugin inert`);
+      return;
     }
 
     // ---- boot 恢复：原子认领名册（多进程唯一赢家），按 ts 升序向候选会话注入恢复文案 ----
     const resumeText =
       "⚠ OpenCode 服务已重启，此会话正在执行的任务被打断。请先核对现场再继续：" +
       "setsid 后台构建可能仍在运行——先查任务状态文件/BUILD_EXIT 再决定是否重跑；半成品产物需检查完整性。" +
-      "若任务实际已完成或无需继续，向用户简要说明即可。"
+      "若任务实际已完成或无需继续，向用户简要说明即可。";
     const resumeBoot = async () => {
-      if (resumeOff) return
+      if (resumeOff) return;
       try {
-        renameSync(rosterPath, claimPath) // 原子认领：覆盖旧 claim＝自然 GC
+        renameSync(rosterPath, claimPath); // 原子认领：覆盖旧 claim＝自然 GC
       } catch {
-        return // ENOENT＝无名册或已被他人认领，静默退出（并发 boot 唯一赢家）
+        return; // ENOENT＝无名册或已被他人认领，静默退出（并发 boot 唯一赢家）
       }
-      let candidates = []
+      let candidates = [];
       try {
-        const claimed = JSON.parse(readFileSync(claimPath, "utf8"))
+        const claimed = JSON.parse(readFileSync(claimPath, "utf8"));
         // 坏档守卫与 rosterRead/seenRead 同款（数组形态拒收，终闸 B-F2）
         candidates = Object.entries(claimed && typeof claimed === "object" && !Array.isArray(claimed) ? claimed : {})
           .filter(([, v]) => v && typeof v === "object" && v.state !== "gone" && !writerAlive(v.pid))
           .map(([sid, v]) => ({ sid, ts: Number(v.ts) || 0 }))
-          .sort((a, b) => a.ts - b.ts)
+          .sort((a, b) => a.ts - b.ts);
       } catch (e) {
-        log("error", `resume claim parse failed: ${e?.message}`)
-        return
+        log("error", `resume claim parse failed: ${e?.message}`);
+        return;
       }
       for (const c of candidates) {
         for (let attempt = 0; ; attempt++) {
           try {
-            await ctx.session.prompt({ sessionID: c.sid, text: resumeText })
-            break
+            await ctx.session.prompt({ sessionID: c.sid, text: resumeText });
+            break;
           } catch (e) {
             if (attempt >= 5) {
               // 1 首试＋5 重试用尽仍败：放弃该会话，仅记日志（恢复失败不抛）
-              log("error", `resume ${c.sid} failed after ${attempt + 1} attempts: ${e?.message}`)
-              break
+              log("error", `resume ${c.sid} failed after ${attempt + 1} attempts: ${e?.message}`);
+              break;
             }
             await new Promise((r) => {
-              const t = setTimeout(r, resumeRetryMs)
-              if (typeof t.unref === "function") t.unref()
-            })
+              const t = setTimeout(r, resumeRetryMs);
+              if (typeof t.unref === "function") t.unref();
+            });
           }
         }
       }
-    }
-    void resumeBoot().catch((e) => log("error", `resume boot crashed: ${e?.message}`))
+    };
+    void resumeBoot().catch((e) => log("error", `resume boot crashed: ${e?.message}`));
 
     // ---- 事件面：跟踪最近活跃会话（execution.succeeded；带退避重订阅）＋ 重启恢复记账 ----
-    let lastSid = ""
-    const controller = new AbortController()
+    let lastSid = "";
+    const controller = new AbortController();
     void (async () => {
-      let backoffMs = 1_000
+      let backoffMs = 1_000;
       while (!controller.signal.aborted) {
         try {
           for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-            backoffMs = 1_000
-            const id = event?.data?.sessionID
+            backoffMs = 1_000;
+            const id = event?.data?.sessionID;
             // 重启恢复记账（语义关键见头部设计段）：优雅关机 shutdown→resume（名册只做减法会被
             // 清空，必须移入 resume）；硬崩溃无事件、busy 留盘由 boot 认领——两种死法都覆盖；
             // user/inactivity/superseded＝用户本就想停，记 gone 永不复活。
             if (id) {
-              if (event?.type === "session.execution.started") rosterWrite(id, "busy")
+              if (event?.type === "session.execution.started") rosterWrite(id, "busy");
               else if (event?.type === "session.execution.interrupted")
-                rosterWrite(id, event?.data?.reason === "shutdown" ? "resume" : "gone")
+                rosterWrite(id, event?.data?.reason === "shutdown" ? "resume" : "gone");
               else if (
                 event?.type === "session.execution.succeeded" ||
                 event?.type === "session.execution.failed" ||
@@ -244,151 +253,159 @@ export default {
                 // /20261018-193346-95b8.md），终态已由 succeeded/failed/interrupted 覆盖；设计定稿按官方 OpenAPI 保留
                 event?.type === "session.idle"
               )
-                rosterWrite(id, "gone")
+                rosterWrite(id, "gone");
             }
-            if (event?.type !== "session.execution.succeeded") continue
+            if (event?.type !== "session.execution.succeeded") continue;
             if (id) {
-              const first = !lastSid
-              lastSid = id
+              const first = !lastSid;
+              lastSid = id;
               // ocr#1：无会话期间留存的待播变更，首个会话就位即补排交付
-              if (first && changed.size && !timer) schedule(debounceMs)
+              if (first && changed.size && !timer) schedule(debounceMs);
             }
           }
-          if (controller.signal.aborted) return
-          log("error", `event loop ended; resubscribing in ${backoffMs}ms`)
+          if (controller.signal.aborted) return;
+          log("error", `event loop ended; resubscribing in ${backoffMs}ms`);
         } catch (e) {
-          if (controller.signal.aborted) return
-          log("error", `event loop crashed: ${e?.message}; resubscribing in ${backoffMs}ms`)
+          if (controller.signal.aborted) return;
+          log("error", `event loop crashed: ${e?.message}; resubscribing in ${backoffMs}ms`);
         }
-        await new Promise((r) => setTimeout(r, backoffMs))
-        backoffMs = Math.min(backoffMs * 2, 30_000)
+        await new Promise((r) => setTimeout(r, backoffMs));
+        backoffMs = Math.min(backoffMs * 2, 30_000);
       }
-    })()
+    })();
 
     // ---- 防抖 → 冷却 → 指纹去重 → 注入（批次留存至实际交付，防丢：ocr#1）----
     // 指纹去重（2026-10-24）：同一「文件集+mtime(秒粒度)」只播一次——多 opencode 进程（常驻 service＋
     // 各 headless run）各自实例化本插件，同一变更会各自投递（21 连发实证）；状态持久化于 XDG state。
     // 大幅抑制而非根除：先后触发形态已断链；同时发射竞态窗（check 与记账隔一次网络 prompt）仍可漏
     // （R2-A-F3/B-F4，尽力而为语义）。文件重写 → mtime 变 → 新指纹 → 照常播。
-    const statePath = join(stateDir, "opencode-restart-nudge-seen.json")
+    const statePath = join(stateDir, "opencode-restart-nudge-seen.json");
     const seenRead = () => {
       try {
-        const v = JSON.parse(readFileSync(statePath, "utf8"))
-        return v && typeof v === "object" && !Array.isArray(v) ? v : {} // 坏档形状（null/原始/数组）视同空（R2-B-F1/F2）
+        const v = JSON.parse(readFileSync(statePath, "utf8"));
+        return v && typeof v === "object" && !Array.isArray(v) ? v : {}; // 坏档形状（null/原始/数组）视同空（R2-B-F1/F2）
       } catch {
-        return {}
+        return {};
       }
-    }
+    };
     const seenWrite = (seen) => {
       try {
-        const cutoff = Date.now() - 30 * 86_400_000
+        const cutoff = Date.now() - 30 * 86_400_000;
         for (const k of Object.keys(seen)) {
-          if (seen[k] < cutoff) delete seen[k] // 30 天衰减，防无限增长
+          if (seen[k] < cutoff) delete seen[k]; // 30 天衰减，防无限增长
         }
-        const tmp = `${statePath}.${process.pid}.tmp`
-        writeFileSync(tmp, JSON.stringify(seen))
-        renameSync(tmp, statePath) // 原子换装（R2-B-F4：并发 writeFileSync 互截可产坏档）
+        const tmp = `${statePath}.${process.pid}.tmp`;
+        writeFileSync(tmp, JSON.stringify(seen));
+        renameSync(tmp, statePath); // 原子换装（R2-B-F4：并发 writeFileSync 互截可产坏档）
       } catch {
         /* best-effort：写失败＝本轮去重失效，退回仅冷却语义 */
       }
-    }
-    const changed = new Set()
-    let timer = null
-    let firing = false
-    let lastNudge = 0
+    };
+    const changed = new Set();
+    let timer = null;
+    let firing = false;
+    let lastNudge = 0;
     const schedule = (delayMs) => {
-      if (timer) clearTimeout(timer)
+      if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        timer = null
-        fire().catch((e) => log("error", `fire crashed: ${e?.message}`))
-      }, delayMs)
-      if (timer && typeof timer.unref === "function") timer.unref()
-    }
+        timer = null;
+        fire().catch((e) => log("error", `fire crashed: ${e?.message}`));
+      }, delayMs);
+      if (timer && typeof timer.unref === "function") timer.unref();
+    };
     const note = (p) => {
-      changed.add(p)
-      schedule(debounceMs)
-    }
+      changed.add(p);
+      schedule(debounceMs);
+    };
 
     // 子会话上溯父会话（≤3 跳）：提醒给能执行重启的编排会话，不是干活的子代理
     const topSidOf = async (sid) => {
-      let cur = sid
+      let cur = sid;
       for (let i = 0; i < 3; i++) {
         try {
-          const s = await ctx.session.get({ sessionID: cur })
-          if (!s?.parentID) return cur
-          cur = s.parentID
+          const s = await ctx.session.get({ sessionID: cur });
+          if (!s?.parentID) return cur;
+          cur = s.parentID;
         } catch {
-          return cur // 会话记录不可得：就地使用，prompt 失败由调用方兜底
+          return cur; // 会话记录不可得：就地使用，prompt 失败由调用方兜底
         }
       }
-      return cur
-    }
+      return cur;
+    };
 
     const fire = async () => {
-      if (firing || !changed.size) return
-      firing = true
+      if (firing || !changed.size) return;
+      firing = true;
       try {
         if (!lastSid) {
-          dbg(`no active session; keep pending: ${[...changed].join(",")}`) // 留存：会话就位后补排
-          return
+          dbg(`no active session; keep pending: ${[...changed].join(",")}`); // 留存：会话就位后补排
+          return;
         }
         if (Date.now() - lastNudge < cooldownMs) {
-          const wait = cooldownMs - (Date.now() - lastNudge)
-          dbg(`cooldown suppress; re-arm in ${Math.round(wait / 1000)}s: ${[...changed].join(",")}`)
-          schedule(wait) // 冷却到点自动重投，批次不丢
-          return
+          const wait = cooldownMs - (Date.now() - lastNudge);
+          dbg(`cooldown suppress; re-arm in ${Math.round(wait / 1000)}s: ${[...changed].join(",")}`);
+          schedule(wait); // 冷却到点自动重投，批次不丢
+          return;
         }
-        const files = [...changed]
+        const files = [...changed];
         // 指纹去重：已播过的「文件集+mtime(秒粒度)」不再播（投递成功才记录——失败留存下次重投）。
         // 秒粒度＝utimesSync(Date ms 精度) 可复现同指纹，测试可判别；同秒内重写视为同一变更。
-        let fp = ""
+        let fp = "";
         try {
           fp = createHash("sha1")
-            .update(files.map((p) => `${p}:${Math.floor(statSync(p).mtimeMs / 1000)}`).sort().join("|"))
+            .update(
+              files
+                .map((p) => `${p}:${Math.floor(statSync(p).mtimeMs / 1000)}`)
+                .sort()
+                .join("|"),
+            )
             .digest("hex")
-            .slice(0, 16)
+            .slice(0, 16);
         } catch {
-          fp = `p:${createHash("sha1").update(files.sort().join("|")).digest("hex").slice(0, 16)}`
+          fp = `p:${createHash("sha1").update(files.sort().join("|")).digest("hex").slice(0, 16)}`;
         }
         if (seenRead()[fp]) {
-          dbg(`fingerprint dup, skip ${fp}: ${files.join(",")}`)
-          for (const f of files) changed.delete(f)
-          return
+          dbg(`fingerprint dup, skip ${fp}: ${files.join(",")}`);
+          for (const f of files) changed.delete(f);
+          return;
         }
-        const sid = await topSidOf(lastSid)
-        const shown = files.slice(0, 5).map((p) => p.split("/").pop()).join(", ")
-        const more = files.length > 5 ? ` +${files.length - 5} more` : ""
+        const sid = await topSidOf(lastSid);
+        const shown = files
+          .slice(0, 5)
+          .map((p) => p.split("/").pop())
+          .join(", ");
+        const more = files.length > 5 ? ` +${files.length - 5} more` : "";
         const text =
           `⚠ 检测到 OpenCode 配置/插件/MCP 变更（${shown}${more}）。这些变更须执行 ` +
           "`opencode service restart` 后才生效——TUI 重启不重载常驻 server，插件模块缓存持旧。" +
-          "请向用户说明，并在用户方便时执行重启（重启前新插件/配置不生效）。"
+          "请向用户说明，并在用户方便时执行重启（重启前新插件/配置不生效）。";
         try {
-          await ctx.session.prompt({ sessionID: sid, text })
-          for (const f of files) changed.delete(f) // 只清已交付项：期间新到的变更留待下轮
-          const seen = seenRead()
-          seen[fp] = Date.now()
-          seenWrite(seen)
-          lastNudge = Date.now()
-          dbg(`nudged ${sid}: ${files.join(",")}`)
+          await ctx.session.prompt({ sessionID: sid, text });
+          for (const f of files) changed.delete(f); // 只清已交付项：期间新到的变更留待下轮
+          const seen = seenRead();
+          seen[fp] = Date.now();
+          seenWrite(seen);
+          lastNudge = Date.now();
+          dbg(`nudged ${sid}: ${files.join(",")}`);
         } catch (e) {
-          log("error", `prompt ${sid} failed: ${e?.message}`) // 失败不清：批次留存待下次触发
+          log("error", `prompt ${sid} failed: ${e?.message}`); // 失败不清：批次留存待下次触发
         }
       } finally {
-        firing = false
+        firing = false;
       }
-    }
+    };
 
     return () => {
-      controller.abort()
-      if (timer) clearTimeout(timer)
+      controller.abort();
+      if (timer) clearTimeout(timer);
       for (const w of watchers.values()) {
         try {
-          w.close()
+          w.close();
         } catch {
           /* noop */
         }
       }
-      watchers.clear()
-    }
+      watchers.clear();
+    };
   },
-}
+};

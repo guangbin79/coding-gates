@@ -47,11 +47,22 @@
 //   误注入/误消费——注入前他人新鲜认领（<TTL）→ claim-skip 跳过；认领者每 idle 刷新
 //   claimed_at（活性近似）；本会话 rename-claim 消费 .commit-flag 时释放认领，TTL 过期可接管。
 
-import { execFile } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { execFile } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // 工件自定位（D6 锁步，2026-11-08 提取改单级）：插件文件 realpath 上一级 = 工件根
 //（本仓布局 <repo>/review-loop/，module|hooks 与插件同级）；dotfiles 旧布局该派生仍 miss
@@ -153,17 +164,25 @@ export default {
         // （ag-8128ba S13 实证）；永久错误（非仓 128 等）不重试不 delay。超时（SIGKILL）
         // 不重试（10s×2 已足够异常）。重试落 dbg 可诊断。
         const once = (retry) => {
-          execFile("git", args, { maxBuffer: 32 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" }, (err, stdout) => {
-            const killed = !!err && (err.signal === "SIGKILL" || err.killed);
-            if (killed) dbg(args[0] === "-C" ? args[1] : null, `git timeout ${args.slice(0, 3).join(" ")}`);
-            const transient = !!err && /index\.lock|unable to create/i.test(String(err.message ?? ""));
-            if (err && retry && transient && !killed) {
-              dbg(args[0] === "-C" ? args[1] : null, `git transient lock race — retry once ${args.slice(0, 3).join(" ")}`);
-              setTimeout(() => once(false), 400);
-              return;
-            }
-            resolve(err ? null : String(stdout ?? ""));
-          });
+          execFile(
+            "git",
+            args,
+            { maxBuffer: 32 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" },
+            (err, stdout) => {
+              const killed = !!err && (err.signal === "SIGKILL" || err.killed);
+              if (killed) dbg(args[0] === "-C" ? args[1] : null, `git timeout ${args.slice(0, 3).join(" ")}`);
+              const transient = !!err && /index\.lock|unable to create/i.test(String(err.message ?? ""));
+              if (err && retry && transient && !killed) {
+                dbg(
+                  args[0] === "-C" ? args[1] : null,
+                  `git transient lock race — retry once ${args.slice(0, 3).join(" ")}`,
+                );
+                setTimeout(() => once(false), 400);
+                return;
+              }
+              resolve(err ? null : String(stdout ?? ""));
+            },
+          );
         };
         once(true);
       });
@@ -173,10 +192,31 @@ export default {
     // 判定（isOmoPath 全部调用点：工具观测过滤＋porcelain 脏文件归属），不改动观测/落盘路径。
     // 未映射西里尔/希腊字母剔除（它们不构成拉丁匹配目标，剔除防跨段拼接误配）。
     const HOMOGLYPH_LATIN = {
-      "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i",
-      "ѕ": "s", "ј": "j", "ԁ": "d", "ɡ": "g", "һ": "h", "м": "m", "т": "t", "ѡ": "w",
-      "ӏ": "l",
-      "ο": "o", "α": "a", "ε": "e", "ρ": "p", "ι": "i", "κ": "k", "χ": "x", "ν": "v",
+      а: "a",
+      е: "e",
+      о: "o",
+      р: "p",
+      с: "c",
+      у: "y",
+      х: "x",
+      і: "i",
+      ѕ: "s",
+      ј: "j",
+      ԁ: "d",
+      ɡ: "g",
+      һ: "h",
+      м: "m",
+      т: "t",
+      ѡ: "w",
+      ӏ: "l",
+      ο: "o",
+      α: "a",
+      ε: "e",
+      ρ: "p",
+      ι: "i",
+      κ: "k",
+      χ: "x",
+      ν: "v",
     };
     const foldHomoglyphs = (s) =>
       s
@@ -186,10 +226,16 @@ export default {
     const isOmoPath = (p) => {
       const n = foldHomoglyphs(String(p).replace(/\\/g, "/"));
       return (
-        n === ".omo" || n.startsWith(".omo/") || n.includes("/.omo/") ||
-        n === ".review-loop" || n.startsWith(".review-loop/") || n.includes("/.review-loop/") ||
+        n === ".omo" ||
+        n.startsWith(".omo/") ||
+        n.includes("/.omo/") ||
+        n === ".review-loop" ||
+        n.startsWith(".review-loop/") ||
+        n.includes("/.review-loop/") ||
         // gt-12c3（2026-10-21 NPU 会话）：经验写入非产品编辑，误计致 dotfiles 根入 scope 空转自催
-        n === ".agent-experiences" || n.startsWith(".agent-experiences/") || n.includes("/.agent-experiences/")
+        n === ".agent-experiences" ||
+        n.startsWith(".agent-experiences/") ||
+        n.includes("/.agent-experiences/")
       );
     };
 
@@ -245,7 +291,7 @@ export default {
       const out = await gitQuiet(["-C", d, "rev-parse", "--show-toplevel"]);
       if (out === null) return ""; // 非仓路径：rev-parse 退出 128
       const root = out.trim();
-      if (!(root?.startsWith("/"))) return "";
+      if (!root?.startsWith("/")) return "";
       repoRootCache.set(d, root);
       capFifo(repoRootCache, 256); // T5⑦ 上限 256
       return root;
@@ -258,10 +304,7 @@ export default {
       if (path.startsWith('"') && path.endsWith('"')) path = path.slice(1, -1); // core.quotepath
       return path;
     };
-    const porcelainDirty = (st) =>
-      st
-        .split("\n")
-        .some((l) => l.trim() !== "" && !isOmoPath(porcelainPath(l))); // .omo 噪声不得维持「脏」判定（e2e D2）
+    const porcelainDirty = (st) => st.split("\n").some((l) => l.trim() !== "" && !isOmoPath(porcelainPath(l))); // .omo 噪声不得维持「脏」判定（e2e D2）
     // T3①：porcelainDirty 的姊妹函数——共用 porcelainPath 解析 + .omo 排除，
     // 返回非 .omo 脏文件的仓相对路径列表（porcelainDirty 保持布尔语义不动）。
     const porcelainFiles = (st) =>
@@ -276,7 +319,10 @@ export default {
     const flagStart = (root) => {
       try {
         const raw = readFileSync(`${root}/.review-loop/.commit-flag`, "utf-8");
-        const lines = raw.split("\n").map((l) => l.trim()).filter(Boolean);
+        const lines = raw
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean);
         // {40,64} 兼容 SHA-256（裁决 P3-14）
         if (!lines[0] || !/^[0-9a-f]{40,64}$/.test(lines[0])) return { start: "", origin: null };
         const om = /^origin: (\S+)$/.exec(lines[1] || "");
@@ -390,8 +436,7 @@ export default {
     };
     // T3③：commit-flag origin 标注——他会话/external/缺失（unknown）时只上报（report-only，
     // 未经用户确认归属不得修改）；origin===本会话 id（本会话自己的提交触发）不加段。
-    const originPart = (origin, sid) =>
-      origin === sid ? "" : ` | origin: ${origin ?? "unknown"} (report-only)`;
+    const originPart = (origin, sid) => (origin === sid ? "" : ` | origin: ${origin ?? "unknown"} (report-only)`);
     // T3②：editPaths 路径 → root 仓相对路径归一。工具 args 实测均为绝对路径；仅当以
     // `${root}/` 为前缀时截取仓相对参与匹配；相对路径/跨仓路径不匹配 → 落 residue（安全方向）。
     const relToRoot = (p, root) => {
@@ -503,10 +548,7 @@ export default {
         if (process.env.REVIEW_LOOP_DEBUG === "1" && !probed) {
           probed = true;
           dbg(dir, `session fields (measured): ${Object.keys(s || {}).join(",")}`);
-          dbg(
-            dir,
-            `message fields (measured): ${msgs[0] ? Object.keys(msgs[0]).join(",") : "(empty)"}`,
-          );
+          dbg(dir, `message fields (measured): ${msgs[0] ? Object.keys(msgs[0]).join(",") : "(empty)"}`);
         }
         // 仅纯规划者 defer——实现会话（Atlas/Sisyphus/build）正常触发。
         // V2 判定：会话 agent ＋ 最近 assistant 消息的顶层 agent（V2 user 消息不带 agent）。
@@ -590,14 +632,20 @@ export default {
           const f = flagged ? flagStart(root) : { start: "", origin: null };
           if (flagged) flaggedRoots.push({ root, origin: f.origin }); // 消费位点登记（scope 携带者，兼容不变）
           const parts = [];
-          if (headDebt) parts.push(`${anchor}..HEAD`); // 锚点差分：评审范围主载体（非欠债门）
+          if (headDebt)
+            parts.push(`${anchor}..HEAD`); // 锚点差分：评审范围主载体（非欠债门）
           else if (f.start) {
             // 2026-10-18 孤儿旗标守卫：amend/rebase 把旗上起点改写成孤儿号（实证：本仓绿态收尾
             // amend 后注入范围起点=被弃 d1031a5，靠 reflog 存活碰巧解析）——merge-base 可达性双检
             // （可解析∧HEAD 祖先）不过即弃用范围、落下方兜底；旗本体消费与 origin 归属不变。
             const anc = await gitQuiet(["-C", root, "merge-base", "--is-ancestor", f.start, "HEAD"]);
-            if (anc !== null) parts.push(`${f.start}..HEAD`); // flag 范围（消费对象）
-            else dbg(dir, `flag-start orphan (not HEAD ancestor, amend/rebase?): root=${root} start=${f.start.slice(0, 8)} — range dropped`);
+            if (anc !== null)
+              parts.push(`${f.start}..HEAD`); // flag 范围（消费对象）
+            else
+              dbg(
+                dir,
+                `flag-start orphan (not HEAD ancestor, amend/rebase?): root=${root} start=${f.start.slice(0, 8)} — range dropped`,
+              );
           }
           if (dirty) {
             // T3②：脏文件二分（per-file 归因，S11 2026-11-13）：等价集（本会话[+直接子会话]的
@@ -616,7 +664,8 @@ export default {
               if (rel && dirtySet.has(rel)) ownDirect.add(rel);
             }
             for (const sid of equivSids) {
-              for (const p of (editPaths.get(sid) || []).keys()) { // Map 迭代产出 [k,v] 条目——必 .keys()，直迭代会把条目数组当路径（S8d/e 回归根因）
+              for (const p of (editPaths.get(sid) || []).keys()) {
+                // Map 迭代产出 [k,v] 条目——必 .keys()，直迭代会把条目数组当路径（S8d/e 回归根因）
                 const rel = relToRoot(p, root);
                 if (rel && dirtySet.has(rel)) ownRel.add(rel);
               }
@@ -625,7 +674,8 @@ export default {
             const delegatedOnly = dirtyFiles.filter((x) => ownRel.has(x) && !ownDirect.has(x));
             const residue = dirtyFiles.filter((x) => !ownRel.has(x));
             if (sessionEdited.length) parts.push(`session-edited: ${fmtFiles(sessionEdited)}`);
-            if (delegatedOnly.length) parts.push(`delegated(child-observed, fix-authoritative): ${fmtFiles(delegatedOnly)}`);
+            if (delegatedOnly.length)
+              parts.push(`delegated(child-observed, fix-authoritative): ${fmtFiles(delegatedOnly)}`);
             if (residue.length) parts.push(`residue(review-only): ${fmtFiles(residue)}`);
           }
           if (!parts.length) parts.push("session-edited since last review"); // 编辑已全部提交但无锚无旗标（钩子缺失且从未评审）
@@ -637,7 +687,10 @@ export default {
         }
         if (!workSignal) {
           injected.delete(id); // release placeholder
-          dbg(dir, `gate=worktree BLOCK (no debt: no equiv edits after last review) id=${id} roots=${[...roots.keys()].join(",") || "-"}`);
+          dbg(
+            dir,
+            `gate=worktree BLOCK (no debt: no equiv edits after last review) id=${id} roots=${[...roots.keys()].join(",") || "-"}`,
+          );
           return;
         }
         // A 注入前认领检查：他人新鲜认领（claimed_at 距今 < TTL 且 sessionID≠本会话）→ 跳过注入
@@ -647,8 +700,10 @@ export default {
         for (const root of debtRoots) {
           const c = readScopeClaim(root);
           if (
-            c?.sessionID && c.sessionID !== id &&
-            typeof c.claimed_at === "number" && Date.now() - c.claimed_at < SCOPE_CLAIM_TTL_MS
+            c?.sessionID &&
+            c.sessionID !== id &&
+            typeof c.claimed_at === "number" &&
+            Date.now() - c.claimed_at < SCOPE_CLAIM_TTL_MS
           ) {
             claimBlockers.push({ sid: c.sessionID, root, ageMs: Math.max(0, Date.now() - c.claimed_at) });
           }
@@ -656,7 +711,10 @@ export default {
         if (claimBlockers.length) {
           injected.delete(id); // 同其他门：释放占位，待认领失效后重试
           for (const b of claimBlockers) {
-            dbg(dir, `gate=scope-claim BLOCK (claim-skip) id=${id} claimed-by=${b.sid} root=${b.root} age=${Math.round(b.ageMs / 1000)}s/${SCOPE_CLAIM_TTL_MS / 60000}min`);
+            dbg(
+              dir,
+              `gate=scope-claim BLOCK (claim-skip) id=${id} claimed-by=${b.sid} root=${b.root} age=${Math.round(b.ageMs / 1000)}s/${SCOPE_CLAIM_TTL_MS / 60000}min`,
+            );
           }
           return;
         }
@@ -675,7 +733,11 @@ export default {
           mkdirSync(`${dir}/.review-loop`, { recursive: true });
           writeFileSync(
             `${dir}/.review-loop/session-edits.json`,
-            JSON.stringify({ sessionID: id, edited: [...(editPaths.get(id) || []).keys()], ts: new Date().toISOString() }),
+            JSON.stringify({
+              sessionID: id,
+              edited: [...(editPaths.get(id) || []).keys()],
+              ts: new Date().toISOString(),
+            }),
           );
         } catch {
           /* audit-only write: failure is silent, gating unaffected */
@@ -724,7 +786,8 @@ export default {
     ctx.tool.hook("execute.after", (event) => {
       const tool = String(event?.tool || "").toLowerCase();
       if (!event?.sessionID) return; // n1（终闸评审）：task 分支同样不得收编 undefined 键
-      if (tool === "task" || tool === "subagent") { // v2.0.32 drift: delegation tool renamed task→subagent (e2e S8 DB 实证)
+      if (tool === "task" || tool === "subagent") {
+        // v2.0.32 drift: delegation tool renamed task→subagent (e2e S8 DB 实证)
         delegators.add(event.sessionID); // 委派观察：父会话派生子代理改代码（e2e ocr#9）
         capFifo(delegators); // T5③ FIFO 上限
       }
@@ -736,10 +799,10 @@ export default {
       const p =
         tool === "batch_edit" && Array.isArray(a.edits)
           ? String(
-              a.edits.map((e) => (e && typeof e === "object" ? e.path : "")).find((v) => typeof v === "string" && v) || "",
+              a.edits.map((e) => (e && typeof e === "object" ? e.path : "")).find((v) => typeof v === "string" && v) ||
+                "",
             )
-          : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) ||
-            argPath(a, 0);
+          : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || argPath(a, 0);
       if (!p) return;
       if (isOmoPath(p)) return;
       const absp = p.startsWith("/") ? p : resolve(p); // v2.0.32 drift: edit/write may pass cwd-relative path (e2e S10 实证)——server cwd 解析（standalone=TUI cwd）
@@ -756,7 +819,8 @@ export default {
       const inner = editPaths.get(sid);
       // B3② 外层 capFifo 只淘汰整会话，单会话 Map 在其生命周期内仍可无界增长——插入位加界：
       // 已在场路径仅刷新时间戳（欠债门时间轴），不计新增。
-      if (inner.size >= 512 && !inner.has(absp)) dbg(dbgDirs.get(sid), `editPaths inner-map cap 512 hit — skip ${absp}`);
+      if (inner.size >= 512 && !inner.has(absp))
+        dbg(dbgDirs.get(sid), `editPaths inner-map cap 512 hit — skip ${absp}`);
       else inner.set(absp, Date.now());
     });
 
@@ -780,7 +844,9 @@ export default {
             if (prev) clearTimeout(prev);
             const t = setTimeout(() => {
               idleTimers.delete(id);
-              evaluateIdle(id).catch((e) => logErr(dbgDirs.get(id), `deferred eval crashed: ${e?.message ? e.message : e}`));
+              evaluateIdle(id).catch((e) =>
+                logErr(dbgDirs.get(id), `deferred eval crashed: ${e?.message ? e.message : e}`),
+              );
             }, IDLE_MIN_MS);
             if (t && typeof t.unref === "function") t.unref(); // pending timer 不阻进程退出
             idleTimers.set(id, t);

@@ -12,13 +12,13 @@
 // AGENTS_MD_GUARD_DEBUG=1 → 评估行落 <TMPDIR||/tmp>/opencode/agents-md-guard/debug.log。
 // AGENTS_MD_LINT_CMD（默认 agents-md-lint，e2e 指向桩脚本）为测试缝。
 
-import { execFile } from "node:child_process"
-import { appendFileSync, mkdirSync } from "node:fs"
-import { basename, resolve } from "node:path"
+import { execFile } from "node:child_process";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { basename, resolve } from "node:path";
 
 const capFifo = (c, max = 1024) => {
-  if (c.size > max) c.delete(c.keys().next().value)
-}
+  if (c.size > max) c.delete(c.keys().next().value);
+};
 
 export default {
   id: "agents-md-guard",
@@ -78,9 +78,7 @@ export default {
             ? String(
                 a.edits
                   .map((e) => (e && typeof e === "object" ? e.path : ""))
-                  .find(
-                    (v) => typeof v === "string" && v && /^AGENTS(\.global)?\.md$/.test(basename(String(v))),
-                  ) || "",
+                  .find((v) => typeof v === "string" && v && /^AGENTS(\.global)?\.md$/.test(basename(String(v)))) || "",
               )
             : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || "";
         if (!p || !/^AGENTS(\.global)?\.md$/.test(basename(String(p)))) return;

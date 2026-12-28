@@ -31,191 +31,195 @@
 //   同仓冒烟 batch-edit.test.ts（bun 运行，全绿，断言数随 A 系列增长）；守卫联动 test-guards.ts
 //   （2026-12-21 全绿 10 断言，六守卫补丁验收，存 /tmp/opencode/batch-edit/）。
 
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
-import { resolve as pathResolve, sep as pathSep, join } from "node:path"
-import { homedir } from "node:os"
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { resolve as pathResolve, sep as pathSep, join } from "node:path";
+import { homedir } from "node:os";
 
-const MAX_EDITS = 100
+const MAX_EDITS = 100;
 // 审计行单路径截断上限（PATH_MAX 量级；hook 见到的是校验前的原始输入，须与 MAX_EDITS 一道兜住行大小）
-const MAX_LOG_PATH = 4096
-const MAX_FILE_BYTES = 1_000_000
-const MAX_REPORT_LINES = 40
+const MAX_LOG_PATH = 4096;
+const MAX_FILE_BYTES = 1_000_000;
+const MAX_REPORT_LINES = 40;
 
 // 排版变体折叠：逐字符等长映射（替换区间 index 在原文同样有效）
 const fold = (s) =>
   s.replace(
     /[\u2018\u2019\u201a\u201c\u201d\u201e\u2013\u2014\u2212\u00a0\u2000-\u200a\u202f\u205f\u3000\ufeff]/g,
     (c) => {
-      if (c === "\u201c" || c === "\u201d" || c === "\u201e") return '"'
-      if (c >= "\u2018" && c <= "\u201a") return "'"
-      if (c === "\u2013" || c === "\u2014" || c === "\u2212") return "-"
-      return " " // nbsp/窄空格族/BOM → 普通空格
+      if (c === "\u201c" || c === "\u201d" || c === "\u201e") return '"';
+      if (c >= "\u2018" && c <= "\u201a") return "'";
+      if (c === "\u2013" || c === "\u2014" || c === "\u2212") return "-";
+      return " "; // nbsp/窄空格族/BOM → 普通空格
     },
-  )
+  );
 
 const findAll = (content, needle) => {
-  const hits = []
-  for (let i = content.indexOf(needle); i !== -1; i = content.indexOf(needle, i + needle.length))
-    hits.push(i)
-  return hits
-}
+  const hits = [];
+  for (let i = content.indexOf(needle); i !== -1; i = content.indexOf(needle, i + needle.length)) hits.push(i);
+  return hits;
+};
 
-const replaceAt = (s, i, len, ins) => s.slice(0, i) + ins + s.slice(i + len)
+const replaceAt = (s, i, len, ins) => s.slice(0, i) + ins + s.slice(i + len);
 
-const lineOf = (content, idx) => content.slice(0, idx).split("\n").length
+const lineOf = (content, idx) => content.slice(0, idx).split("\n").length;
 
 // 单条编辑对一份内存内容应用；返回 {content, line, count} 或 {error}
 const applyOne = (content, edit) => {
-  const oldS = edit.oldString
-  const newS = edit.newString
-  if (typeof oldS !== "string" || oldS === "") return { error: "oldString must be a non-empty string" }
-  if (typeof newS !== "string") return { error: "newString must be a string" }
-  let hits = findAll(content, oldS)
-  let needle = oldS
+  const oldS = edit.oldString;
+  const newS = edit.newString;
+  if (typeof oldS !== "string" || oldS === "") return { error: "oldString must be a non-empty string" };
+  if (typeof newS !== "string") return { error: "newString must be a string" };
+  let hits = findAll(content, oldS);
+  let needle = oldS;
   if (!hits.length) {
     // 回退序（评审 F4）：CRLF 强转精确 → 强转折叠 → 原锚精确（冗余无害）→ 原锚折叠——
     // 强转 needle 不得反噬混合行尾文件的折叠匹配
-    const cands = []
-    if (content.includes("\r\n") && oldS.includes("\n")) cands.push(oldS.replace(/\r?\n/g, "\r\n"))
-    cands.push(oldS)
+    const cands = [];
+    if (content.includes("\r\n") && oldS.includes("\n")) cands.push(oldS.replace(/\r?\n/g, "\r\n"));
+    cands.push(oldS);
     for (const cand of cands) {
-      hits = findAll(content, cand)
+      hits = findAll(content, cand);
       if (hits.length) {
-        needle = cand
-        break
+        needle = cand;
+        break;
       }
-      const fh = findAll(fold(content), fold(cand))
+      const fh = findAll(fold(content), fold(cand));
       if (fh.length) {
-        hits = fh // 等长折叠：index 回映射原文有效
-        needle = cand
-        break
+        hits = fh; // 等长折叠：index 回映射原文有效
+        needle = cand;
+        break;
       }
     }
   }
-  if (!hits.length) return { error: "oldString not found" }
+  if (!hits.length) return { error: "oldString not found" };
   if (hits.length > 1 && edit.replaceAll !== true)
-    return { error: `oldString matched ${hits.length} times (add surrounding context or set replaceAll)` }
-  const newWrite = content.includes("\r\n") ? newS.replace(/\r?\n/g, "\r\n") : newS
-  const line = lineOf(content, hits[0])
-  let out = content
+    return { error: `oldString matched ${hits.length} times (add surrounding context or set replaceAll)` };
+  const newWrite = content.includes("\r\n") ? newS.replace(/\r?\n/g, "\r\n") : newS;
+  const line = lineOf(content, hits[0]);
+  let out = content;
   if (edit.replaceAll === true) {
-    for (let i = hits.length - 1; i >= 0; i--) out = replaceAt(out, hits[i], needle.length, newWrite)
+    for (let i = hits.length - 1; i >= 0; i--) out = replaceAt(out, hits[i], needle.length, newWrite);
   } else {
-    out = replaceAt(out, hits[0], needle.length, newWrite)
+    out = replaceAt(out, hits[0], needle.length, newWrite);
   }
-  return { content: out, line }
-}
+  return { content: out, line };
+};
 
 export default {
   id: "batch-edit",
   setup(ctx) {
-    if (process.env.BATCH_EDIT_OFF === "1") return
-    if (typeof ctx?.tool?.transform !== "function") return // 无 transform 面的运行时：不注册
+    if (process.env.BATCH_EDIT_OFF === "1") return;
+    if (typeof ctx?.tool?.transform !== "function") return; // 无 transform 面的运行时：不注册
 
     // workspace 根：memory.ts 同款读取链（2026-12-21 实证 stable ctx 形态），cwd/env 兜底
-    const c = ctx
+    const c = ctx;
     const root =
-      c?.location?.project?.directory ?? c?.location?.directory ?? c?.project?.directory ??
-      c?.directory ?? c?.worktree ?? process.env.BATCH_EDIT_ROOT ?? process.cwd()
+      c?.location?.project?.directory ??
+      c?.location?.directory ??
+      c?.project?.directory ??
+      c?.directory ??
+      c?.worktree ??
+      process.env.BATCH_EDIT_ROOT ??
+      process.cwd();
     // realpath 根（评审 F2）：root 自身含 symlink 时词法 containment 会误判，realpath 对齐
-    let realRoot = root
+    let realRoot = root;
     try {
-      realRoot = realpathSync(root)
+      realRoot = realpathSync(root);
     } catch {}
 
     const absOf = (p) => {
-      const abs = pathResolve(root, p)
-      return abs === root || abs.startsWith(root + pathSep) ? abs : null // 越出 workspace
-    }
+      const abs = pathResolve(root, p);
+      return abs === root || abs.startsWith(root + pathSep) ? abs : null; // 越出 workspace
+    };
 
     const runBatch = (input) => {
-      const edits = input?.edits
-      if (!Array.isArray(edits) || edits.length === 0) return "error: edits must be a non-empty array"
-      if (edits.length > MAX_EDITS) return `error: too many edits (${edits.length} > ${MAX_EDITS}); split the batch`
-      const failures = []
-      const groups = new Map() // abs -> {rel, edits:[{e, idx}], done:[{idx, line}]}
+      const edits = input?.edits;
+      if (!Array.isArray(edits) || edits.length === 0) return "error: edits must be a non-empty array";
+      if (edits.length > MAX_EDITS) return `error: too many edits (${edits.length} > ${MAX_EDITS}); split the batch`;
+      const failures = [];
+      const groups = new Map(); // abs -> {rel, edits:[{e, idx}], done:[{idx, line}]}
       for (let idx = 0; idx < edits.length; idx++) {
-        const e = edits[idx]
-        const tag = `[${idx}]`
+        const e = edits[idx];
+        const tag = `[${idx}]`;
         if (!e || typeof e !== "object" || Array.isArray(e)) {
-          failures.push(`${tag} edit must be an object`)
-          continue
+          failures.push(`${tag} edit must be an object`);
+          continue;
         }
         if (typeof e.path !== "string" || e.path === "") {
-          failures.push(`${tag} missing path`)
-          continue
+          failures.push(`${tag} missing path`);
+          continue;
         }
-        const abs = absOf(e.path)
+        const abs = absOf(e.path);
         if (!abs) {
-          failures.push(`${tag} ${e.path}: path escapes workspace`)
-          continue
+          failures.push(`${tag} ${e.path}: path escapes workspace`);
+          continue;
         }
-        if (!groups.has(abs)) groups.set(abs, { rel: e.path, edits: [], done: [] })
-        groups.get(abs).edits.push({ e, idx })
+        if (!groups.has(abs)) groups.set(abs, { rel: e.path, edits: [], done: [] });
+        groups.get(abs).edits.push({ e, idx });
       }
       // 校验阶段（只读）：同文件按序应用进内存，跨组独立；任一失败整批不落盘
-      const pending = [] // {abs, content}
+      const pending = []; // {abs, content}
       for (const [abs, g] of groups) {
         try {
           if (statSync(abs).size > MAX_FILE_BYTES) {
-            for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: file exceeds ${MAX_FILE_BYTES} bytes`)
-            continue
+            for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: file exceeds ${MAX_FILE_BYTES} bytes`);
+            continue;
           }
           // symlink 复检（评审 F2）：词法折叠挡不住 workspace 内符号链接指向外部——realpath 后再验
-          const real = realpathSync(abs)
+          const real = realpathSync(abs);
           if (real !== realRoot && !real.startsWith(realRoot + pathSep)) {
-            for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: resolves outside workspace via symlink`)
-            continue
+            for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: resolves outside workspace via symlink`);
+            continue;
           }
         } catch {
-          for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: file not found`)
-          continue
+          for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: file not found`);
+          continue;
         }
-        let content: string
+        let content: string;
         try {
-          content = readFileSync(abs, "utf8")
+          content = readFileSync(abs, "utf8");
         } catch (e) {
-          for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: read failed (${e?.message})`)
-          continue
+          for (const { idx } of g.edits) failures.push(`[${idx}] ${g.rel}: read failed (${e?.message})`);
+          continue;
         }
-        let ok = true
+        let ok = true;
         for (const { e, idx } of g.edits) {
-          const r = applyOne(content, e)
+          const r = applyOne(content, e);
           if (r.error) {
-            failures.push(`[${idx}] ${g.rel}: ${r.error}`)
-            ok = false
-            break // 同文件后序编辑以先前结果为锚，前序失败则后序不可判，如实不评
+            failures.push(`[${idx}] ${g.rel}: ${r.error}`);
+            ok = false;
+            break; // 同文件后序编辑以先前结果为锚，前序失败则后序不可判，如实不评
           }
-          content = r.content
-          g.done.push({ idx, line: r.line })
+          content = r.content;
+          g.done.push({ idx, line: r.line });
         }
-        if (ok) pending.push({ abs, content })
+        if (ok) pending.push({ abs, content });
       }
-      const total = edits.length
-      if (failures.length) return `applied 0/${total} (atomic: nothing written)\n${failures.join("\n")}`
+      const total = edits.length;
+      if (failures.length) return `applied 0/${total} (atomic: nothing written)\n${failures.join("\n")}`;
       // 写入阶段：跨文件并行，逐文件一次写
       return Promise.all(
         pending.map(async (f) => {
           try {
-            writeFileSync(f.abs, f.content)
-            return null
+            writeFileSync(f.abs, f.content);
+            return null;
           } catch (e) {
-            return `${f.abs}: write failed (${e?.message})`
+            return `${f.abs}: write failed (${e?.message})`;
           }
         }),
       ).then((errs) => {
-        const writeErrs = errs.filter(Boolean)
+        const writeErrs = errs.filter(Boolean);
         if (writeErrs.length) {
           // 写阶段逐文件尽力而为（评审 F3）：部分失败须如实报已写/未写，不谎称整批未落盘
-          const written = pending.length - writeErrs.length
-          return `error: write phase partial — ${written}/${pending.length} files written（校验原子性不覆盖写阶段）\n${writeErrs.join("\n")}`
+          const written = pending.length - writeErrs.length;
+          return `error: write phase partial — ${written}/${pending.length} files written（校验原子性不覆盖写阶段）\n${writeErrs.join("\n")}`;
         }
-        const lines = [`applied ${total}/${total}`]
-        for (const [, g] of groups) for (const d of g.done) lines.push(`[${d.idx}] ${g.rel}:${d.line}`)
-        const shown = lines.slice(0, MAX_REPORT_LINES + 1).join("\n")
-        return lines.length > MAX_REPORT_LINES + 1 ? `${shown}\n…+${lines.length - MAX_REPORT_LINES - 1} more` : shown
-      })
-    }
+        const lines = [`applied ${total}/${total}`];
+        for (const [, g] of groups) for (const d of g.done) lines.push(`[${d.idx}] ${g.rel}:${d.line}`);
+        const shown = lines.slice(0, MAX_REPORT_LINES + 1).join("\n");
+        return lines.length > MAX_REPORT_LINES + 1 ? `${shown}\n…+${lines.length - MAX_REPORT_LINES - 1} more` : shown;
+      });
+    };
 
     // 自观测接口（Req: BEDIT1 二轮）：execute.after 记 JSONL 审计行——只记路径/计数/结果，
     // 不记 oldString/newString 内容（隐私立场同 agora 拒绝审计）；路径整体 fold 到纯 ASCII（含非 ASCII→?），
@@ -225,50 +229,62 @@ export default {
     // reason 归桶：报文→机械可统计枚举（优先级自上而下）；明细行取首条，成功行 path:N（:数字 结尾）不算明细
     const reasonOf = (raw, editList) => {
       // 明细行内嵌模型可控 path（runBatch 原样拼接）：换行 path 先以输入真值折单行（files 字段同款消毒），防拆行伪造/掩蔽明细
-      let t = raw
-      for (const e of Array.isArray(editList) ? editList : []) if (typeof e?.path === "string" && /[\r\n]/.test(e.path)) t = t.split(e.path).join(e.path.replace(/[^\x20-\x7e]/g, "?"))
-      if (/^error: write phase partial /.test(t)) return "write_partial"
-      const dl = t.split("\n").find((l) => /^\[\d+\] /.test(l) && !/:\d+$/.test(l))
-      if (!dl) return /^error: edits must be a non-empty array/.test(t) ? "empty_edits" : /^error: too many edits/.test(t) ? "too_many" : /^applied \d+\/\d+/.test(t) ? "ok" : "unparsed"
-      const r = dl.replace(/^\[\d+\] /, "").replace(/^.*?: /, "")
-      if (/matched \d+ times/.test(r)) return "ambiguous"
-      if (r === "oldString not found") return "not_found"
-      if (r === "file not found") return "file_not_found"
-      if (/^read failed/.test(r)) return "read_failed"
-      if (r.includes("exceeds")) return "too_large"
-      if (r.includes("resolves outside workspace")) return "symlink_escape"
-      if (r.includes("escapes workspace")) return "escapes"
-      if (/^edit must be/.test(r)) return "bad_shape"
-      if (r === "missing path") return "missing_path"
-      return "other"
-    }
-    if (
-      process.env.BATCH_EDIT_LOG_OFF !== "1" &&
-      typeof ctx?.tool?.hook === "function"
-    ) {
+      let t = raw;
+      for (const e of Array.isArray(editList) ? editList : [])
+        if (typeof e?.path === "string" && /[\r\n]/.test(e.path))
+          t = t.split(e.path).join(e.path.replace(/[^\x20-\x7e]/g, "?"));
+      if (/^error: write phase partial /.test(t)) return "write_partial";
+      const dl = t.split("\n").find((l) => /^\[\d+\] /.test(l) && !/:\d+$/.test(l));
+      if (!dl)
+        return /^error: edits must be a non-empty array/.test(t)
+          ? "empty_edits"
+          : /^error: too many edits/.test(t)
+            ? "too_many"
+            : /^applied \d+\/\d+/.test(t)
+              ? "ok"
+              : "unparsed";
+      const r = dl.replace(/^\[\d+\] /, "").replace(/^.*?: /, "");
+      if (/matched \d+ times/.test(r)) return "ambiguous";
+      if (r === "oldString not found") return "not_found";
+      if (r === "file not found") return "file_not_found";
+      if (/^read failed/.test(r)) return "read_failed";
+      if (r.includes("exceeds")) return "too_large";
+      if (r.includes("resolves outside workspace")) return "symlink_escape";
+      if (r.includes("escapes workspace")) return "escapes";
+      if (/^edit must be/.test(r)) return "bad_shape";
+      if (r === "missing path") return "missing_path";
+      return "other";
+    };
+    if (process.env.BATCH_EDIT_LOG_OFF !== "1" && typeof ctx?.tool?.hook === "function") {
       ctx.tool.hook("execute.after", async (event) => {
         try {
-          if (event?.tool !== "batch_edit") return
-          const a = event?.input && typeof event.input === "object" ? event.input : {}
-          const edits = Array.isArray(a.edits) ? a.edits : []
+          if (event?.tool !== "batch_edit") return;
+          const a = event?.input && typeof event.input === "object" ? event.input : {};
+          const edits = Array.isArray(a.edits) ? a.edits : [];
           const files = edits
             .slice(0, MAX_EDITS)
-            .map((e) => (e && typeof e === "object" && typeof e.path === "string" ? e.path.slice(0, MAX_LOG_PATH).replace(/[^\x20-\x7e]/g, "?") : "?"))
-            .filter((p) => p !== "")
+            .map((e) =>
+              e && typeof e === "object" && typeof e.path === "string"
+                ? e.path.slice(0, MAX_LOG_PATH).replace(/[^\x20-\x7e]/g, "?")
+                : "?",
+            )
+            .filter((p) => p !== "");
           const resultText = (() => {
-            const r = event?.result
+            const r = event?.result;
             if (r && typeof r === "object") {
-              if (typeof r.content === "string") return r.content
+              if (typeof r.content === "string") return r.content;
               // v2 真 shape：content 为块数组 [{type:"text",text:"..."}]，取首 text 块
-              const b = Array.isArray(r.content) ? r.content.find((c) => c?.type === "text" && typeof c.text === "string") : undefined
-              return b ? b.text : ""
+              const b = Array.isArray(r.content)
+                ? r.content.find((c) => c?.type === "text" && typeof c.text === "string")
+                : undefined;
+              return b ? b.text : "";
             }
-            return typeof r === "string" ? r : ""
-          })()
+            return typeof r === "string" ? r : "";
+          })();
           // 报文锚定解析：明细行（writeErrs abs 路径，模型可控）可能偶含 "applied N/M"，故双正则都锚字符串头
           const m =
             resultText.match(/^applied (\d+)\/(\d+)/) ??
-            resultText.match(/^error: write phase partial — (\d+)\/(\d+) files written/)
+            resultText.match(/^error: write phase partial — (\d+)\/(\d+) files written/);
           const row = {
             ts: new Date().toISOString(),
             sid: String(event?.sessionID ?? ""),
@@ -279,18 +295,17 @@ export default {
             partial: /^error: write phase partial /.test(resultText), // 锚字符串头：明细行（模型可控路径）防误 flag
             reason: reasonOf(resultText, edits),
             files,
-          }
-          const stateDir =
-            process.env.XDG_STATE_HOME?.startsWith("/")
-              ? process.env.XDG_STATE_HOME
-              : join(homedir(), ".local/state")
-          const d = join(stateDir, "opencode", "batch-edit")
-          mkdirSync(d, { recursive: true })
-          appendFileSync(join(d, "log.jsonl"), `${JSON.stringify(row)}\n`)
+          };
+          const stateDir = process.env.XDG_STATE_HOME?.startsWith("/")
+            ? process.env.XDG_STATE_HOME
+            : join(homedir(), ".local/state");
+          const d = join(stateDir, "opencode", "batch-edit");
+          mkdirSync(d, { recursive: true });
+          appendFileSync(join(d, "log.jsonl"), `${JSON.stringify(row)}\n`);
         } catch {
           // 观测失败绝不影响工具调用（fail-open，兄弟插件同款纪律）
         }
-      })
+      });
     }
 
     ctx.tool.transform((editor) => {
@@ -326,7 +341,7 @@ export default {
           Promise.resolve()
             .then(() => runBatch(input))
             .then((r) => ({ content: String(r) })),
-      })
-    })
+      });
+    });
   },
-}
+};

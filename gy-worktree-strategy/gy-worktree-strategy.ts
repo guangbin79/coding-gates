@@ -23,15 +23,15 @@
 // 共享夹具（F7）＋wt-strategy-selftest.sh。
 // Kill switch: WT_STRATEGY_OFF=1 → setup 零注册（插件惰性，服务级生效）。
 
-import { execFile } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
-import { randomBytes } from "node:crypto"
-import { basename, dirname, resolve } from "node:path"
+import { execFile } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { basename, dirname, resolve } from "node:path";
 
-const NAME_MAX = 200 // 文件名分量安全上限；超长拒（goal spec 2）
-const WT_NAME_RE = /^.+__wt-.+__[0-9]{8}(-[A-Za-z0-9]{4})?$/ // 与 git-guard.ts WT_NAME_RE 同源语义（F7 共享夹具防漂移）
-const wtNameOk = (name) => !name.includes("/") && !/\s/.test(name) && WT_NAME_RE.test(name) // 同源语义拷贝（registry 防伪用，终闸 B6）
-const NAME_RULE = `name 须公式 <REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[-4位随机]（例 repo__wt-fix-bug__12240935-ab12），或 TYPE-BRIEF 编码（例 fix-login，本插件代铸全公式），禁斜杠/空白/../、≤${NAME_MAX} 字符。`
+const NAME_MAX = 200; // 文件名分量安全上限；超长拒（goal spec 2）
+const WT_NAME_RE = /^.+__wt-.+__[0-9]{8}(-[A-Za-z0-9]{4})?$/; // 与 git-guard.ts WT_NAME_RE 同源语义（F7 共享夹具防漂移）
+const wtNameOk = (name) => !name.includes("/") && !/\s/.test(name) && WT_NAME_RE.test(name); // 同源语义拷贝（registry 防伪用，终闸 B6）
+const NAME_RULE = `name 须公式 <REPO>__wt-<TYPE>-<BRIEF>__<MMDDHHMM>[-4位随机]（例 repo__wt-fix-bug__12240935-ab12），或 TYPE-BRIEF 编码（例 fix-login，本插件代铸全公式），禁斜杠/空白/../、≤${NAME_MAX} 字符。`;
 
 // Worktree.OperationError 无法从二进制 import class——按实测形态 duck-type（name＋forceRequired；
 // v2.6.7 真机 serve 探针实证：拒因经 core 包装为 WorktreeError 后 message 原文透传客户端）
@@ -44,20 +44,29 @@ const opErr = (msg, forceRequired) =>
 
 // 信任边界 sanitize（goal spec 2，全分支复检）：禁斜杠（含 ../）、禁 ..、禁空白、超长拒
 const sanitizeOk = (name) =>
-  typeof name === "string" && name !== "" && !name.includes("/") && !name.includes("..") &&
-  !/\s/.test(name) && name.length <= NAME_MAX
+  typeof name === "string" &&
+  name !== "" &&
+  !name.includes("/") &&
+  !name.includes("..") &&
+  !/\s/.test(name) &&
+  name.length <= NAME_MAX;
 
 // 编码名解析（决策梯②前提）：单 dash 非空段切分——与 git-guard.ts encodingOk 同语义
 const encodingOf = (name) => {
-  if (!sanitizeOk(name)) return null
-  const i = name.indexOf("-")
-  if (i <= 0 || i === name.length - 1) return null
-  return { type: name.slice(0, i), brief: name.slice(i + 1) }
-}
+  if (!sanitizeOk(name)) return null;
+  const i = name.indexOf("-");
+  if (i <= 0 || i === name.length - 1) return null;
+  return { type: name.slice(0, i), brief: name.slice(i + 1) };
+};
 
 const gitQuiet = (args, cwd) =>
   new Promise((res) => {
-    execFile("git", cwd ? ["-C", cwd, ...args] : args, { maxBuffer: 16 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" }, (err, stdout) => res(err ? null : String(stdout ?? "")));
+    execFile(
+      "git",
+      cwd ? ["-C", cwd, ...args] : args,
+      { maxBuffer: 16 * 1024 * 1024, timeout: 10_000, killSignal: "SIGKILL" },
+      (err, stdout) => res(err ? null : String(stdout ?? "")),
+    );
   });
 
 // 主仓 toplevel：--git-common-dir 对 plain（<main>/.git）与 linked worktree（同回 <main>/.git）
@@ -74,7 +83,10 @@ const stamp = () => {
 };
 
 // 4hex 随机后缀；WT_FAMILY_HEX 测试缝（逗号列循环消费——selftest A4 撞名重掷确定性钉）
-const hexList = (process.env.WT_FAMILY_HEX || "").split(",").map((s) => s.trim()).filter(Boolean);
+const hexList = (process.env.WT_FAMILY_HEX || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 let hexI = 0;
 const rollHex = () => (hexList.length ? hexList[hexI++ % hexList.length] : randomBytes(2).toString("hex"));
 
@@ -99,10 +111,16 @@ const regFold = () => {
     for (const l of lines) {
       if (!l.trim()) continue;
       let r: { op?: string; path?: string };
-      try { r = JSON.parse(l); } catch { continue; }
+      try {
+        r = JSON.parse(l);
+      } catch {
+        continue;
+      }
       if (r && (r.op === "create" || r.op === "tombstone") && typeof r.path === "string") out.set(r.path, r);
     }
-  } catch { /* ENOENT＝空册 */ }
+  } catch {
+    /* ENOENT＝空册 */
+  }
   return out;
 };
 
@@ -126,18 +144,24 @@ const create = async (input) => {
   let name = mk();
   if (!sanitizeOk(name)) throw opErr(`铸名未过 sanitize：${name.slice(0, 80)}。${NAME_RULE}`); // 梯①②终检（goal spec 2，公式分支同复检）
   if ((await gitQuiet(["check-ref-format", "--branch", name], root)) === null)
-    throw opErr(`铸名不合 git refname 规则（name=${name.slice(0, 80)}）；TYPE/BRIEF 须避开 .. ~ ^ : ? * [ ] 等禁字。${NAME_RULE}`);
+    throw opErr(
+      `铸名不合 git refname 规则（name=${name.slice(0, 80)}）；TYPE/BRIEF 须避开 .. ~ ^ : ? * [ ] 等禁字。${NAME_RULE}`,
+    );
   const branchOverride = typeof input?.branch === "string" && input.branch ? input.branch : "";
   if (branchOverride && (await gitQuiet(["check-ref-format", "--branch", branchOverride], root)) === null)
     throw opErr(`branch 入参不合 git refname 规则（branch=${branchOverride.slice(0, 80)}）。${NAME_RULE}`); // ocr r2：override 此前绕过校验
   const parent = dirname(root);
-  let path = "", branch = "";
+  let path = "",
+    branch = "";
   for (let i = 0; ; i++) {
     branch = branchOverride || name; // 分支随名同掷（终闸 B2：只掷名不掷分支→分支撞名自愈死＋目录名≠分支名树）
     const p = resolve(parent, name);
     const busy =
       existsSync(p) || (await gitQuiet(["rev-parse", "-q", "--verify", `refs/heads/${branch}`], root)) !== null;
-    if (!busy) { path = p; break; }
+    if (!busy) {
+      path = p;
+      break;
+    }
     if (i >= 3) throw opErr(`撞名自愈失败——初掷＋3 次重掷均撞（目录或分支已存在）：${p}。${NAME_RULE}`);
     name = mk();
   }
@@ -152,7 +176,9 @@ const remove = async (input) => {
   if (!dir) throw opErr("remove 缺 directory");
   const row = regFold().get(dir);
   if (row?.op !== "create")
-    throw opErr(`remove 拒绝——${dir} 非本 strategy 登记树（无 create 记录）；bash/agora 手建树走 git worktree remove 或 janitor 代清`); // F4：非自有拒绝，无 git 回退
+    throw opErr(
+      `remove 拒绝——${dir} 非本 strategy 登记树（无 create 记录）；bash/agora 手建树走 git worktree remove 或 janitor 代清`,
+    ); // F4：非自有拒绝，无 git 回退
   if (!row.root || !wtNameOk(basename(dir)) || resolve(dirname(dir)) !== resolve(dirname(row.root)))
     throw opErr(`remove 拒绝——${dir} 登记行防伪不过（basename/父目录与 root 不符）`); // 终闸 B6：册污染行不得驱动强删（sweep 同款防伪）
   if (!existsSync(dir)) {
@@ -172,7 +198,9 @@ const remove = async (input) => {
       if ((await gitQuiet(["branch", "-D", row.branch], row.root || dir)) === null)
         console.error(`[gy-worktree-strategy] branch -D 失败（分支他处占用/已清，可人工核查）：${row.branch}`); // 树已删不回滚，失败可见化（终闸 B4/A3）
     } else
-      console.error(`[gy-worktree-strategy] 分支树与主干 HEAD 不一致，保留不删（免灭未合并提交；确认后人工 git branch -D）：${row.branch}`);
+      console.error(
+        `[gy-worktree-strategy] 分支树与主干 HEAD 不一致，保留不删（免灭未合并提交；确认后人工 git branch -D）：${row.branch}`,
+      );
   }
   regAppend({ v: 1, op: "tombstone", path: dir, ts: Date.now() });
 };

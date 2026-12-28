@@ -7,64 +7,123 @@
 // ~/.opencodereview/review.lock：holder 子进程 flock -x＋stdin 持有（bun 1.3.14 无原生
 // flock，实证固化），stdout 握手确认取得，父亡管道闭→holder 退→锁自释放，锁失败 fail-open。
 // no-op：ocr_review 工具名消失（评审器更换）；绕过面：非工具路径直调 ocr CLI 不经本闸。OCR_QUEUE_HEARTBEAT_MS 调心跳（默认 30s）；OCR_QUEUE_DEBUG=1 留痕 .ocr-queue-gate.log。
-import { spawn, type ChildProcess } from "node:child_process"
-import { appendFileSync, closeSync, mkdirSync, openSync, rmSync, utimesSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
-const HB_MS = Math.max(50, Number.parseInt(process.env.OCR_QUEUE_HEARTBEAT_MS ?? "", 10) || 30_000)
-const LOCK = join(homedir(), ".opencodereview", "review.lock")
+import { spawn, type ChildProcess } from "node:child_process";
+import { appendFileSync, closeSync, mkdirSync, openSync, rmSync, utimesSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+const HB_MS = Math.max(50, Number.parseInt(process.env.OCR_QUEUE_HEARTBEAT_MS ?? "", 10) || 30_000);
+const LOCK = join(homedir(), ".opencodereview", "review.lock");
 const dbg = (cwd, line) => {
-  if (process.env.OCR_QUEUE_DEBUG !== "1" || !cwd) return
-  try { mkdirSync(join(cwd, ".review-loop"), { recursive: true }); appendFileSync(join(cwd, ".review-loop", ".ocr-queue-gate.log"), `[${new Date().toISOString()}] ${line}\n`) } catch {}
-}
+  if (process.env.OCR_QUEUE_DEBUG !== "1" || !cwd) return;
+  try {
+    mkdirSync(join(cwd, ".review-loop"), { recursive: true });
+    appendFileSync(join(cwd, ".review-loop", ".ocr-queue-gate.log"), `[${new Date().toISOString()}] ${line}\n`);
+  } catch {}
+};
 // 持锁子进程：flock -x <lock> -c 'echo LOCKED; cat >/dev/null'——stdout 握手确认取得；stdin
 // 管道随父亡自动闭→holder 退→锁自释放（util-linux 2.39.3 实弹）；detached+组杀清尽 sh/cat。
-const acquire = () => new Promise((res) => {
-  try { mkdirSync(join(homedir(), ".opencodereview"), { recursive: true }) } catch {}
-  let child: ChildProcess, settled = false, dead = false
-  const done = (v) => { if (!settled) { settled = true; res(v) } }
-  try { child = spawn("flock", ["-x", LOCK, "-c", "echo LOCKED; cat > /dev/null"], { stdio: ["pipe", "pipe", "ignore"], detached: true }) }
-  catch { return done(null) }
-  child.on("error", () => done(null)) // flock 缺失等 spawn 失败：无锁直跑（fail-open）
-  child.on("exit", () => { dead = true; done(null) }) // holder 意外退出：不挂死，无锁直跑；dead 兼防 pid 复用误杀
-  child.stdout.on("data", (d) => { if (String(d).includes("LOCKED")) done({ release: () => { if (!dead) try { process.kill(-child.pid, "SIGTERM") } catch {} } }) })
-})
+const acquire = () =>
+  new Promise((res) => {
+    try {
+      mkdirSync(join(homedir(), ".opencodereview"), { recursive: true });
+    } catch {}
+    let child: ChildProcess,
+      settled = false,
+      dead = false;
+    const done = (v) => {
+      if (!settled) {
+        settled = true;
+        res(v);
+      }
+    };
+    try {
+      child = spawn("flock", ["-x", LOCK, "-c", "echo LOCKED; cat > /dev/null"], {
+        stdio: ["pipe", "pipe", "ignore"],
+        detached: true,
+      });
+    } catch {
+      return done(null);
+    }
+    child.on("error", () => done(null)); // flock 缺失等 spawn 失败：无锁直跑（fail-open）
+    child.on("exit", () => {
+      dead = true;
+      done(null);
+    }); // holder 意外退出：不挂死，无锁直跑；dead 兼防 pid 复用误杀
+    child.stdout.on("data", (d) => {
+      if (String(d).includes("LOCKED"))
+        done({
+          release: () => {
+            if (!dead)
+              try {
+                process.kill(-child.pid, "SIGTERM");
+              } catch {}
+          },
+        });
+    });
+  });
 const heartbeat = (cwd) => {
-  const dir = join(cwd, ".review-loop"), file = join(dir, ".ocr-queue-wait")
-  const touch = () => { try { mkdirSync(dir, { recursive: true }); try { utimesSync(file, new Date(), new Date()) } catch { closeSync(openSync(file, "a")) } } catch {} }
-  touch(); const t = setInterval(touch, HB_MS); if (t.unref) t.unref()
-  return { stop: () => { clearInterval(t); try { rmSync(file) } catch {} } }
-}
+  const dir = join(cwd, ".review-loop"),
+    file = join(dir, ".ocr-queue-wait");
+  const touch = () => {
+    try {
+      mkdirSync(dir, { recursive: true });
+      try {
+        utimesSync(file, new Date(), new Date());
+      } catch {
+        closeSync(openSync(file, "a"));
+      }
+    } catch {}
+  };
+  touch();
+  const t = setInterval(touch, HB_MS);
+  if (t.unref) t.unref();
+  return {
+    stop: () => {
+      clearInterval(t);
+      try {
+        rmSync(file);
+      } catch {}
+    },
+  };
+};
 const cwdOf = async (ctx, sessionID) => {
   try {
-    const s = await ctx.session.get({ sessionID }), d = s?.location?.directory ?? "", sp = s?.subpath
-    return (!sp ? d : join(d, sp)) || ctx.location?.directory || ""
-  } catch { return ctx.location?.directory || "" }
-}
+    const s = await ctx.session.get({ sessionID }),
+      d = s?.location?.directory ?? "",
+      sp = s?.subpath;
+    return (!sp ? d : join(d, sp)) || ctx.location?.directory || "";
+  } catch {
+    return ctx.location?.directory || "";
+  }
+};
 export default {
   id: "ocr-queue-gate",
   async setup(ctx) {
     await ctx.tool.transform((editor) => {
-      const t = editor.get("ocr_review")
-      dbg(ctx.location?.directory || process.cwd(), `transform: get ocr_review=${t && typeof t.execute === "function" ? (t.__ocrQueueGated ? "HIT(gated)-skip" : "HIT") : "MISS"}`)
-      if (!t || t.__ocrQueueGated || typeof t.execute !== "function") return // 工具名消失／已包装：no-op（幂等）
+      const t = editor.get("ocr_review");
+      dbg(
+        ctx.location?.directory || process.cwd(),
+        `transform: get ocr_review=${t && typeof t.execute === "function" ? (t.__ocrQueueGated ? "HIT(gated)-skip" : "HIT") : "MISS"}`,
+      );
+      if (!t || t.__ocrQueueGated || typeof t.execute !== "function") return; // 工具名消失／已包装：no-op（幂等）
       editor.update("ocr_review", (tool) => {
-        const orig = tool.execute
-        tool.__ocrQueueGated = true
+        const orig = tool.execute;
+        tool.__ocrQueueGated = true;
         tool.execute = async (input, toolCtx) => {
-          const cwd = await cwdOf(ctx, toolCtx?.sessionID)
-          let hb = null, rel = null
+          const cwd = await cwdOf(ctx, toolCtx?.sessionID);
+          let hb = null,
+            rel = null;
           try {
-            if (cwd) hb = heartbeat(cwd) // 心跳覆盖排队窗口（僵态梯成因面）
-            rel = await acquire()
-            dbg(cwd, rel ? "locked: run" : "lock-unavailable: fail-open run")
-            return await orig.call(tool, input, toolCtx) // call(tool)：兼容未来 method 形态 execute 的 this 依赖
+            if (cwd) hb = heartbeat(cwd); // 心跳覆盖排队窗口（僵态梯成因面）
+            rel = await acquire();
+            dbg(cwd, rel ? "locked: run" : "lock-unavailable: fail-open run");
+            return await orig.call(tool, input, toolCtx); // call(tool)：兼容未来 method 形态 execute 的 this 依赖
           } finally {
-            if (hb) hb.stop()
-            if (rel) rel.release()
+            if (hb) hb.stop();
+            if (rel) rel.release();
           }
-        }
-      })
-    })
+        };
+      });
+    });
   },
-}
+};
