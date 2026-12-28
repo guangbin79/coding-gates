@@ -182,7 +182,7 @@ async function projCheck(file) {
   if (tsDir) {
     const r = await run("tsc", ["--noEmit", "-p", tsDir], 30000, tsDir)
     if (r) {
-      if (!existsSync(file)) { seenViol.delete(violKey(file, "tsc")); return parts } // 写后即删竞态（多 agent 并发）：spawn 后对象已删＝无可裁对象，静默复位（py wrapper FileNotFoundError→0 同语义）
+      if (!existsSync(file)) { seenViol.delete(violKey(file, "tsc")); seenViol.delete(violKey(file, "biome")); return parts } // 写后即删竞态：早退须连 biome 键一并复位（R2-B1：残留旧指纹集会吞删竞态后重建同违规的复报）
       const hits = r.out.split("\n").filter((l) => {
         const m = /^(.+)\((\d+),(\d+)\):\s*error/.exec(l) // 贪心 token：容忍路径空白/括号（非贪 [^(\s]+ 会在空格截断吞真错——R1-B1）
         return !!m && resolve(tsDir, m[1]) === real
