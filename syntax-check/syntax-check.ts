@@ -2,8 +2,12 @@
 // 语法层 bash -n / ast.parse；lint 分层进反射：shellcheck 带 -S warning，非零即报 FAIL（二钉 2026-12-14，
 // 0.9.0 实测：info 级被 -S 过滤不上报→exit 0 静默，warning+/语法错→exit 1 FAIL，couldn't-check 工具错→exit≥2 FAIL），ruff 非零即报（0.17.6 实测，
 // 存量 .py 已全绿，新欠账即期 nudge 属预期）
-// 七语言层（2026-12-15）：.mjs/.cjs＝node --check（无条件，对 .ts 恒 rc=1 禁入 TS 层）；.ts·mts·cts＝bun build --no-bundle（缺 bun 该层静默；无 tsc 臂——tsc 无
-// 纯语法模式、缺 bun 机器必假 FAIL；不解析依赖缺模块零误报）；.c＝probe cc→gcc→clang；.cpp/.cc/.cxx＝probe c++→g++→clang++，同 -fsyntax-only；C/C++ 缺 include 降噪见 cFail；.h/.hpp 不裁决（无独立编译上下文）
+// 七语言层（2026-12-15）：.mjs/.cjs＝node --check（无条件，对 .ts 恒 rc=1 禁入 TS 层）；.ts·mts·cts＝bun build --no-bundle（缺 bun 该层静默；语法层唯一裁决器——
+// 2026-12-15「tsc 臂不可出」证伪的是**无条件单文件语法臂**：tsc 无纯语法模式、缺 bun 机器必假 FAIL；2026-12-28 起口径收窄放行**工程条件臂**：被编文件 realpath
+// （穿透部署软链回源仓）向上找到 tsconfig.json/biome.json 且 PATH 上对应二进制（tsc/biome）在位才出鞘，任一缺即静默 fail-open（同缺层语义）。
+// PATH-only 信任边界（R1-C1 延伸显式裁定）：tsc/biome 仅走 PATH，禁 node_modules/.bin 等仓内路径——repo 内容不得静默决定 hook 内被执程序；
+// tsconfig.json/biome.json 仅作发现与 cwd 依据（读安全）。tsc 臂 --noEmit -p 全工程跑但只裁被编文件 error 行（零命中复位 dedup＋静默）；
+// biome 臂 check 被编文件 rc≠0 即报。第三并行臂：.sh 加 shfmt -d -i 4（rc==1 diff 形态 FAIL＋shfmt -w -i 4 hint；rc≥2 工具错非零即报无 hint；v3.15 实测 parse 错 rc=1——按输出形态判：+/− 行在场＝diff，否则工具错整输出单指纹）；.c＝probe cc→gcc→clang；.cpp/.cc/.cxx＝probe c++→g++→clang++，同 -fsyntax-only；C/C++ 缺 include 降噪见 cFail；.h/.hpp 不裁决（无独立编译上下文）
 // C/C++ 臂接编译数据库（ag-131f66 A）：检查前就近找 compile_commands.json（向上逐级＋各级相邻 build/linux-check 类子目录），条目匹配 realpath 归一化一次
 // 比对；json 按 mtime 缓存；本文件无条目借同目录邻居 flags；全无条目回退现状裸 probe 链（cFail 口径一字不动）
 // 反射去重（ag-131f66 B）：ruff/shellcheck/bash 三臂同款——同文件＋同违规指纹第二次起不重复报（进程内存态，指纹消失复位）；EXE001/002/004 首报附
@@ -29,9 +33,9 @@ except (UnicodeDecodeError, OSError) as e:
     sys.exit(1)
 `
 
-function run(cmd, args, timeoutMs = 10000) {
-  return new Promise((resolveP) => {
-    execFile(cmd, args, { timeout: timeoutMs }, (err, stdout, stderr) => {
+function run(cmd, args, timeoutMs = 10000, cwd = undefined) { // cwd 第4参（缺省 undefined＝沿用进程 cwd）：工程条件臂把裁决 cwd 钉到配置所在目录
+  return new Promise<{ ok: boolean; code: number | string; out: string } | null>((resolveP) => {
+    execFile(cmd, args, { timeout: timeoutMs, cwd }, (err, stdout, stderr) => {
       if (err && (err.killed || err.code === "ENOENT" || err.code === "EACCES" || err.code === "EPERM")) return resolveP(null) // 工具缺失/不可执行/超时皆 fail-open 静默，不冒充检查结论
       resolveP({ ok: !err, code: err ? err.code : 0, out: `${stdout}${stderr}`.trim() || (err && err.message) || "" })
     })
@@ -155,14 +159,56 @@ async function cCheck(file, cmds) {
   return v ? `${r.cmd} -fsyntax-only FAIL: ${v}` : null
 }
 
+// —— D. 工程条件臂（2026-12-28）——.ts 被编文件 realpath（穿透部署软链回源仓）向上找到 tsconfig.json/biome.json **且** PATH 上对应
+// 二进制在位才出鞘；任一缺即静默 fail-open（同缺层语义）。PATH-only 信任边界（R1-C1 延伸显式裁定）：tsc/biome 解析仅走 PATH
+//（系统/用户全局安装），禁 node_modules/.bin 等仓内路径——repo 内容不得静默决定 hook 内被执程序；tsconfig.json/biome.json
+// 仅作发现与 cwd 依据（读安全），不构成执行入口。口径收窄：2026-12-15「tsc 臂不可出」证伪的是无条件单文件语法臂，工程条件臂属收窄放行。
+// tsc 臂：--noEmit -p <tsconfig目录>（cwd=该目录，30s 独立预算）全工程跑但只裁被编文件 error 行（行首 path token resolve 到
+// tsconfig 目录后与被编文件 realpath 相等才裁）；无本文件 error 行（含 rc≠0 零命中）＝该文件本轮无违规→复位 dedup 键＋静默
+//（显式绕开 dedupReport 整输出兜底，禁整输出照报）。biome 臂：check <被编文件>（cwd=biome.json 目录，15s 预算），rc≠0 走
+// dedupReport（指纹 /\S/ 全行）。指纹 regex 钉死：tsc/biome /\S/（hit 集合喂入，天然不走整输出兜底）
+function nearConf(dir, name) { // 向上逐级找同名配置，返回配置所在目录（根止；缺→null）
+  for (let d = dir; ; d = dirname(d)) {
+    if (existsSync(join(d, name))) return d
+    if (dirname(d) === d) return null
+  }
+}
+
+async function projCheck(file) {
+  const parts = []
+  let real
+  try { real = realpathSync(file) } catch { real = resolve(file) }
+  const tsDir = nearConf(dirname(real), "tsconfig.json")
+  if (tsDir) {
+    const r = await run("tsc", ["--noEmit", "-p", tsDir], 30000, tsDir)
+    if (r) {
+      const hits = r.out.split("\n").filter((l) => {
+        const m = /^([^(\s]+)\(\d+,\d+\):/.exec(l)
+        return !!m && resolve(tsDir, m[1]) === real
+      })
+      if (!hits.length) seenViol.delete(violKey(file, "tsc")) // 零命中（含 rc≠0）＝本轮无违规：复位＋静默，不落整输出兜底
+      else { const v = dedupReport(file, "tsc", "tsc", hits.join("\n"), /\S/); if (v) parts.push(v) }
+    }
+  }
+  const biDir = nearConf(dirname(real), "biome.json")
+  if (biDir) {
+    const r = await run("biome", ["check", file], 15000, biDir)
+    if (r && !r.ok) { const v = dedupReport(file, "biome", "biome", r.out, /\S/); if (v) parts.push(v) }
+    else if (r) seenViol.delete(violKey(file, "biome"))
+  }
+  return parts
+}
+
 async function check(file) {
   if (!existsSync(file)) return null // 写后即删竞态：无对象可查即静默（py wrapper FileNotFoundError→0 同语义，防 lint 层假 FAIL）
   const parts = []
   if (/\.sh$/i.test(file)) {
-    const [r, sc] = await Promise.all([run("bash", ["-n", file]), run("shellcheck", ["-x", "-S", "warning", file])]) // 单元素 "-S warning" 实测 exit 4（severity 解析失败），须拆两 argv
+    const [r, sc, sf] = await Promise.all([run("bash", ["-n", file]), run("shellcheck", ["-x", "-S", "warning", file]), run("shfmt", ["-d", "-i", "4", file])]) // 单元素 "-S warning" 实测 exit 4（severity 解析失败），须拆两 argv；shfmt 第三并行臂（-i 4＝仓内主流口径）
     // 去重臂（ag-131f66 B）：同指纹第二次起零后缀；干净退出即复位（指纹消失语义）；指纹行取 SC/EXE 码行（0.9 caret 格式 "SC2034 (warning)" ∪ gcc 格式 "[SC2034]"，URL 行 wiki/SC2034 不命中）
     if (r && !r.ok) { const v = dedupReport(file, "bash", "bash -n", r.out, /\S/); if (v) parts.push(v) } else if (r) seenViol.delete(violKey(file, "bash"))
     if (sc && !sc.ok) { const v = dedupReport(file, "shellcheck", "shellcheck", sc.out, /\[(?:SC|EXE)\d+\]|(?:SC|EXE)\d+ \(/); if (v) parts.push(v) } else if (sc) seenViol.delete(violKey(file, "shellcheck"))
+    if (sf && !sf.ok) { const v = dedupReport(file, "shfmt", "shfmt", sf.out, /^[+-]/); if (v) parts.push(/^[+-]/m.test(sf.out) ? `${v} | fix hint: shfmt -w -i 4 ${file}` : v) } // diff 形态（+/− 行在场）FAIL＋-w hint；工具错形态（parse 错等，shfmt 3.15 实测 rc=1 非 ≥2，按形态不按 rc 判）整输出单指纹零 hint（二钉非零即报）
+    else if (sf) seenViol.delete(violKey(file, "shfmt"))
   }
   if (/\.py$/i.test(file)) {
     const [r, rf] = await Promise.all([run("python3", ["-c", PY_SYNTAX_CHECK, file]), run("ruff", ["check", file])])
@@ -177,6 +223,8 @@ async function check(file) {
   if (/\.(ts|mts|cts)$/i.test(file)) {
     const r = await run("bun", ["build", "--no-bundle", file])
     if (r && !r.ok) parts.push(`bun build FAIL: ${brief(r.out)}`)
+    const eng = await projCheck(file) // 工程条件臂（bun build 语义原样，工程臂 FAIL 拼进同一 parts）
+    if (eng.length) parts.push(...eng)
   }
   if (/\.c$/i.test(file)) { // $ 锚定不吞 .cc/.cxx/.cpp（评审 D7）；ccdb 臂见 cCheck
     const v = await cCheck(file, ["cc", "gcc", "clang"])

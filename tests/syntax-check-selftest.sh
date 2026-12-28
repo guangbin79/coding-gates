@@ -14,6 +14,10 @@
 #        借同目录邻居 flags（异目录条目夹具防错借）；⑧全无条目库回退裸跑照报；⑨shellcheck 去重（同指纹第二次零后缀／修复静默／复写复位再报）
 #        ＋bash 臂同款；⑩EXE001 首报附 chmod hint＋同指纹去重（本机 shellcheck 0.9 不发 EXE 码，假 binary 钉语义同 ③b 先例）；⑪ruff 首报含
 #        --fix hint＋同指纹去重。ccdb 夹具独立子树 tests/ccdb-tree/（模板 __CCDBROOT__ 运行时 sed 落地），禁与 flat 夹具同目录防向上查找串染
+#      ⑭工程条件臂（tsproj）：tsc --noEmit -p 全工程跑只裁被编文件 error 行（stub 恒打印他文件行 TSERR-A/B：本文件行 FAIL＋他文件行不串）＋零命中静默
+#        （rc≠0 无整输出兜底）＋同指纹去重；biome check 臂 FAIL＋去重＋干净静默；单缺分支（配置在、二进制缺→静默，PATH 摘 FAKEBIN_TS）
+#      ⑮shfmt 格式臂（shfmtreal）：diff 形态（+/− 行）FAIL＋-w hint＋同指纹去重＋干净静默；工具错形态（真 shfmt parse 错，无 +/- 行）FAIL 零 hint（条件跑）
+#        ts-tree 夹具独立子树防向上查找串染 flat「无配置」前提（ccdb-tree 同款）；stub 二进制走 PATH 注入（FAKEBIN_TS，禁 node_modules/.bin——与 PATH-only 信任裁定同构）
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/syntax-check/syntax-check.ts"
@@ -59,6 +63,30 @@ CCEMPTY="$SCRATCH/ccdb-empty"; mkdir -p "$CCEMPTY/src" "$CCEMPTY/build/linux-che
 printf '[]' > "$CCEMPTY/build/linux-check/compile_commands.json"
 printf 'int main(void) { return 0 }\n' > "$CCEMPTY/src/bad2.c"
 printf '#!/bin/sh\necho ok\n' > "$B/exe001.sh"   # ⑩ 无 exec 位夹具（真 shellcheck 0.9 不发 EXE 码，hint 语义由假 binary 钉）
+# ⑭⑮ 夹具：ugly.sh（tab 缩进＝shfmt -i 4 必有差行且 bash -n/shellcheck 干净）；ts-tree 独立子树（防向上查找串染 flat「无配置」前提，ccdb-tree 同款纪律）；
+# FAKEBIN_TS stub 走 PATH 注入（禁 node_modules/.bin——与 PATH-only 信任裁定同构）
+printf '#!/bin/sh\nif true; then\n\techo tabbed\nfi\n' > "$B/ugly.sh"
+printf 'if then fi\n'           > "$B/badfmt.sh"   # ⑮ 工具错形态夹具：真 shfmt parse 错（无 +/- 行→整输出单指纹零 hint）
+TSTREE="$SCRATCH/ts-tree"; mkdir -p "$TSTREE/src"
+for f in a-bad.mts b-bad.ts a-biome.ts c-biome.cts noerr.ts; do printf 'console.log(1)\n' > "$TSTREE/src/$f"; done
+printf '{}\n' > "$TSTREE/tsconfig.json"; printf '{}\n' > "$TSTREE/biome.json"   # 配置仅作发现与 cwd 依据（读安全），内容不构成执行入口
+FAKEBIN_TS="$SCRATCH/fakebin_ts"; mkdir -p "$FAKEBIN_TS"
+cat > "$FAKEBIN_TS/tsc" <<'EOF'   # 恒打印两行他文件 error 行 exit 2：「只裁被编文件行」＋rc≠0 零命中静默都靠它钉
+#!/usr/bin/env bash
+printf '%s\n' "src/a-bad.mts(1,1): error TS9001: TSERR-A" "src/b-bad.ts(1,1): error TS9002: TSERR-B"
+exit 2
+EOF
+cat > "$FAKEBIN_TS/biome" <<'EOF'   # argv 含 a-biome.ts 才报错 exit 1，否则 exit 0
+#!/usr/bin/env bash
+case "$*" in *a-biome.ts*) printf '%s\n' "src/a-biome.ts:1:1 lint/fake ━ error TSFAKE"; exit 1 ;; esac
+exit 0
+EOF
+cat > "$FAKEBIN_TS/shfmt" <<'EOF'   # argv 含 ugly.sh 打 diff 形态（+/− 行）exit 1，否则 exit 0
+#!/usr/bin/env bash
+case "$*" in *ugly.sh*) printf '%s\n' "-		echo tabbed" "+    echo tabbed"; exit 1 ;; esac
+exit 0
+EOF
+chmod +x "$FAKEBIN_TS/tsc" "$FAKEBIN_TS/biome" "$FAKEBIN_TS/shfmt"
 
 cat > "$SCRATCH/driver.ts" <<'EOF'
 import fs from "node:fs"
@@ -178,6 +206,41 @@ if (scenario === "resolve") {
   if (!has(r1, "ruff FAIL")) die("ruff 首报缺失")
   if (!(r1.out + r1.text).includes("ruff check --fix")) die("ruff fixable 违规未附 --fix hint（断言6）")
   if (!clean(await call("viol.py"))) die("ruff 同指纹第二次未去重（断言5）")
+} else if (scenario === "tsproj") {
+  // ⑭ 工程条件臂：tsc 臂只裁被编文件 error 行（stub 恒打印他文件 TSERR-B/A 证隔离）＋零命中静默（无整输出兜底）＋去重；biome 臂 FAIL＋去重＋干净静默
+  const S = process.env.SC_TSTREE + "/src/"
+  const r1 = await call(S + "a-bad.mts")
+  if (!has(r1, "tsc FAIL")) die("tsc 工程臂未报 FAIL")
+  if (!(r1.out + r1.text).includes("TSERR-A")) die("tsc 臂未裁被编文件错误行（TSERR-A 缺）")
+  if ((r1.out + r1.text).includes("TSERR-B")) die("tsc 臂吞全工程输出（他文件 TSERR-B 串入）")
+  const r2 = await call(S + "b-bad.ts")
+  if (!has(r2, "tsc FAIL")) die("b-bad.ts 未报 tsc FAIL")
+  if (!(r2.out + r2.text).includes("TSERR-B")) die("b-bad.ts 未含 TSERR-B")
+  if ((r2.out + r2.text).includes("TSERR-A")) die("b-bad.ts 串入 TSERR-A")
+  if (!clean(await call(S + "a-bad.mts"))) die("tsc 同指纹第二次未去重")
+  if (!clean(await call(S + "noerr.ts"))) die("tsc rc≠0 零命中未静默（不应落整输出兜底）")
+  const r3 = await call(S + "a-biome.ts")
+  if (!has(r3, "biome FAIL")) die("biome 工程臂未报 FAIL")
+  if (!clean(await call(S + "a-biome.ts"))) die("biome 同指纹第二次未去重")
+  if (!clean(await call(S + "c-biome.cts"))) die("biome 干净文件不静默")
+  // 单缺分支：配置在（ts-tree 有 tsconfig/biome.json）、二进制缺→静默（PATH 摘 FAKEBIN_TS；剩余 PATH 若仍含真 tsc/biome 则换空目录钉死缺失）
+  const noFake = process.env.PATH!.split(":").filter((d) => d !== process.env.SC_FAKEBIN_TS)
+  const findable = (n: string) => noFake.some((d) => { try { return fs.statSync(d + "/" + n).isFile() } catch { return false } })
+  process.env.PATH = findable("tsc") || findable("biome") ? "/nonexistent-sc-empty" : noFake.join(":")
+  if (!clean(await call(S + "noerr.ts"))) die("配置在二进制缺未静默（单缺分支）")
+} else if (scenario === "shfmtreal") {
+  // ⑮ shfmt 格式臂：diff 形态（+/− 行）FAIL＋-w hint＋去重＋干净静默；工具错形态（真 shfmt parse 错，无 +/- 行）FAIL 零 hint（条件跑）
+  const r = await call("ugly.sh")
+  if (!has(r, "shfmt FAIL")) die("shfmt 格式差（diff 形态）未报 FAIL")
+  if (!(r.out + r.text).includes("shfmt -w -i 4")) die("shfmt diff 臂未附 -w fix hint")
+  if (!clean(await call("ugly.sh"))) die("shfmt 同指纹第二次未去重")
+  if (!clean(await call("good.sh"))) die("shfmt 干净文件不静默")
+  if (process.env.SC_HAS_REAL_SHFMT === "1") {   // 真 shfmt 在场才跑（③d 条件先例）；v3.15 实测 parse 错 rc=1，插件按 +/- 形态判零 hint
+    process.env.PATH = process.env.SC_REAL_PATH!
+    const r2 = await call("badfmt.sh")
+    if (!has(r2, "shfmt FAIL")) die("shfmt 工具错形态未报 FAIL")
+    if ((r2.out + r2.text).includes("fix hint")) die("shfmt 工具错形态不应附 hint")
+  }
 }
 console.log("scenario-ok:" + scenario)
 EOF
@@ -267,6 +330,12 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   ok "⑨ 真 shellcheck 缺失，skip"
 fi
+
+# ⑭/⑮ 工程条件臂＋shfmt 格式臂（stub PATH 注入无条件跑；真 shfmt 附加断言沿 ③d 条件跑先例——SC_HAS_REAL_SHFMT 门控在 driver 内）
+export SC_TSTREE="$TSTREE" SC_FAKEBIN_TS="$FAKEBIN_TS" SC_REAL_PATH="$PATH"
+if command -v shfmt >/dev/null 2>&1; then export SC_HAS_REAL_SHFMT=1; else export SC_HAS_REAL_SHFMT=0; fi
+if out="$(PATH="$FAKEBIN_TS:$PATH" run_drv tsproj)"; then ok "⑭ tsc/biome 工程条件臂（只裁被编文件行＋零命中静默＋去重＋biome 臂＋单缺分支）"; else bad "⑭: $out"; fi
+if out="$(PATH="$FAKEBIN_TS:$PATH" run_drv shfmtreal)"; then ok "⑮ shfmt 格式臂（diff FAIL＋-w hint＋去重＋干净静默＋工具错形态零 hint）"; else bad "⑮: $out"; fi
 
 if bun run "$SCRATCH/off.ts" >/dev/null 2>&1; then ok "④ kill switch SYNTAX_CHECK_OFF=1 → 零 hook"; else bad "④ kill switch 失效"; fi
 

@@ -42,10 +42,12 @@ No args or a bad arg prints usage and exits non-zero. A target that already exis
 
 | Layer | Extensions | Adjudicator | Missing tool |
 |---|---|---|---|
-| shell | `.sh` | `bash -n` + `shellcheck -x -S warning` | layer silently skipped |
+| shell | `.sh` | `bash -n` + `shellcheck -x -S warning` + `shfmt -d -i 4` (format) | layer silently skipped |
 | python | `.py` | `python3` `ast.parse` (utf-8-sig) + `ruff` | layer silently skipped |
 | JS (ESM/CJS) | `.mjs`/`.cjs` | `node --check` | layer silently skipped |
-| TypeScript | `.ts`/`.mts`/`.cts` | `bun build --no-bundle` | layer silently skipped (no tsc arm) |
+| TypeScript | `.ts`/`.mts`/`.cts` | `bun build --no-bundle` (syntax layer) + engineering conditional arms: `tsc --noEmit -p` / `biome check` fire only when the edited file's realpath finds a nearest `tsconfig.json`/`biome.json` upward **and** the binary is on `PATH` — either missing silently skips | layer silently skipped |
+
+Engineering gate for the repo itself: `bun install && bun run check` (`tsc --noEmit` + `biome check .`).
 | C | `.c` | `cc`→`gcc`→`clang` with `-fsyntax-only` | layer silently skipped |
 | C++ | `.cpp`/`.cc`/`.cxx` | `c++`→`g++`→`clang++` with `-fsyntax-only` | layer silently skipped |
 

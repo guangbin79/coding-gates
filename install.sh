@@ -4,7 +4,8 @@
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
 # review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
-# syntax-check 目标附加探测 python3／shellcheck／ruff（运行时依赖，有映射缺失先 try_install 自动安装）与 bun（.ts 语法裁决器，无映射只提示不代装）
+# syntax-check 目标附加探测 python3／shellcheck／shfmt／ruff（运行时依赖，有映射缺失先 try_install 自动安装）与 bun（.ts 语法裁决器，无映射只提示不代装）；
+# 另探测 typescript-language-server（TS 语言服务前置件，缺失 stderr 一行提示，不代装不拦截）
 # （GATES_AUTO_INSTALL=0 豁免：跳过一切安装尝试恢复纯提示，沙箱/验证门专用），复检仍缺 stderr 提示不拦截。
 # formal-verify 目标附加探测 esbmc/crosshair（缺失先代装：esbmc pinned v8.9 release zip 自定义安装进 ~/.local/opt＋软链、crosshair 走 pipx——pipx 缺失只提示；GATES_AUTO_INSTALL=0 豁免同上），复检仍缺 stderr 提示不拦截。
 # formal-verify 目标另部署 fw-mem.slice 切片总额闸（unit cp 落盘进 ~/.config/systemd/user＋systemctl --user daemon-reload＋--runtime set-property 即时生效——持久权威恒为 unit 文件；
@@ -121,6 +122,7 @@ try_install() {
   case "$1" in
     python3) sudo -n /usr/bin/apt-get install -y python3 >/dev/null 2>&1 ;;
     shellcheck) sudo -n /usr/bin/apt-get install -y shellcheck >/dev/null 2>&1 ;;
+    shfmt) sudo -n /usr/bin/apt-get install -y shfmt >/dev/null 2>&1 ;;
     ruff)
       if command -v pip3 >/dev/null 2>&1; then
         pip3 install --user ruff >/dev/null 2>&1
@@ -132,14 +134,15 @@ try_install() {
   esac
 }
 
-# deps_hint：探测 syntax-check 运行时依赖（python3 .py 语法执行器、shellcheck .sh lint、ruff .py lint、
-# bun .ts 语法裁决器——无 try_install 映射只提示不代装），
+# deps_hint：探测 syntax-check 运行时依赖（python3 .py 语法执行器、shellcheck .sh lint、ruff .py lint、shfmt .sh 格式臂、
+# bun .ts 语法裁决器——bun 无 try_install 映射只提示不代装），
 # 缺失先 try_install（GATES_AUTO_INSTALL=0 豁免跳过一切安装尝试），复检仍缺/不可行者打原提示兜底；
 # 恒返回 0——不拦截部署（仅 syntax-check 分支调用）。
 deps_hint() {
   local missing="" remain="" t
   probe python3 || missing="python3"
   probe shellcheck || missing="${missing:+$missing }shellcheck"
+  probe shfmt || missing="${missing:+$missing }shfmt"
   probe ruff || missing="${missing:+$missing }ruff"
   probe bun || missing="${missing:+$missing }bun" # 无 try_install 映射：try_install 落 *) return 1，缺则只提示
   [ -n "$missing" ] || return 0
@@ -155,6 +158,7 @@ deps_hint() {
     echo "提示：未检测到 syntax-check 运行时依赖（缺失：$remain）——对应检查层将静默跳过，其余层不受影响。建议安装："
     [[ "$remain" == *python3* ]] && echo "  apt install python3      # .py 语法检查执行器"
     [[ "$remain" == *shellcheck* ]] && echo "  apt install shellcheck   # .sh lint 层"
+    [[ "$remain" == *shfmt* ]] && echo "  apt install shfmt        # .sh 格式臂"
     [[ "$remain" == *ruff* ]] && echo "  pip install ruff         # .py lint 层"
     [[ "$remain" == *bun* ]] && echo "  curl -fsSL https://bun.sh/install | bash  # .ts 语法层裁决器"
     true
@@ -295,6 +299,8 @@ case "$1" in
   syntax-check)
     link "$PLUGINS/syntax-check.ts" "$REPO/syntax-check/syntax-check.ts"
     deps_hint
+    # TS 语言服务前置件探测（ocr_hint 先例：提示不代装不拦截；措辞禁含 bun/python3 子串——install_sandbox §7 补齐即静默锚逐字 grep）
+    command -v typescript-language-server >/dev/null 2>&1 || echo "提示：未检测到 typescript-language-server——TS 语言服务不可用；建议 npm install -g typescript typescript-language-server（提示不拦截）" >&2 || true
     ;;
   ocr-queue-gate)
     # 部署名 zz- 前缀钉尾：opencode 按 plugins 文件名字典序串行执行各插件的 tool.transform
