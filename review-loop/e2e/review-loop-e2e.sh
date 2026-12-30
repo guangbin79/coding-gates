@@ -663,7 +663,10 @@ s13() {
     # phase2（fix 回归，2026-10-08 误投形态）：task 派只读子代理 → delegator 过 gate=edits（delegators.has），
     # 但自身+子会话仍零产品编辑 → cwd 回退资格门须 BLOCK。真 TUI 驱动 task()（同 S8/S9 派发约定；
     # 子代理只读约束若被模型违反且写了产品文件，本场景按真实红灯处理，不做 stub 降级）。
-    tui_send $S "用 task 工具同步派发一个 general 子代理（禁止 run_in_background，等子代理做完再继续）：让子代理只读统计当前目录 .md 文件的数量并回复数字，不要让它编辑或创建任何文件。子代理返回后，你自己再用写文件工具创建 .omo/plan/step2.md 写一行文字。不要编辑其他任何文件，不要提交，不要运行 /review-loop。"
+    # 子代理任务最小化（verify 门三轮 S13d 加固，2026-12-30）：原「只读统计 .md 数量」在慢链路
+    # 宿主上子代理回合超 480s 窗（17:23/18:20 两轮门败，S13e 零注入恒绿＝纯窗口机制）——
+    # 改「直接回复 ok」砍掉读目录往返，场景语义（delegator 零等价编辑）不变。
+    tui_send $S "用 task 工具同步派发一个 general 子代理（禁止 run_in_background，等子代理做完再继续）：让子代理直接回复 ok 两个字母，不做任何其他事情、不读任何文件。子代理返回后，你自己再用写文件工具创建 .omo/plan/step2.md 写一行文字。不要编辑其他任何文件，不要提交，不要运行 /review-loop。"
     wait_log "$DBG" "gate=cwd-fallback BLOCK" $WAIT || log "  ⚠ S13 phase2 未捕获 gate=cwd-fallback BLOCK（$WAIT s）"
     assert "S13d delegator 零等价编辑被 cwd 回退资格门拦截（planish=false hasEquivEdits=false）" grep -aq "gate=cwd-fallback BLOCK (planish=false hasEquivEdits=false)" "$DBG"
     assert "S13e 全程零注入（外部欠债未触发评审）" bash -c "! grep -aq 'injected OK' $DBG 2>/dev/null"
