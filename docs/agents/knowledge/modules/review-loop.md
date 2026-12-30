@@ -1,7 +1,7 @@
 # 开发完成自动评审循环（review-loop）
 
 > 2026-12-29 自 ~/.dotfiles/docs/agents/knowledge/modules/ 迁入（组件规则随组件，真源本仓；文内指 dotfiles 的链接为历史引用）
-> Last updated: 2026-12-23
+> Last updated: 2026-12-30
 
 ## Overview
 - 开发完成后自动评审-修复循环的唯一真源；`/review-loop` 命令与 review-loop-trigger 插件注入提示均指向本文
@@ -66,7 +66,7 @@
 ### 评审范围与完成标记 (2026-09-27)
 - **Chosen:** 自动注入的评审范围以插件 prompt 携带的 scope 为准（roots + `{起点}..HEAD` 或 dirty-tree）；手动 /review-loop 自行推导：`.review-loop/.last-reviewed..HEAD`，无该标记则以本会话首个产品提交前 HEAD 为起点或工作区 diff。每轮评审完成（证据落盘）后，向各被审 root 写 `.review-loop/.last-reviewed` = 当前 HEAD——它是下一轮评审范围的起点，也是 commit-flag 消费后范围可恢复的锚点
 - **Reason:** commit 触发路径下树是净的，diff 语义失效；范围必须由触发器显式交接，完成状态必须落盘可恢复
-- **Chosen:** 注入 scope 现携带文件级归属——`session-edited`（本会话 edit/write 观察到的编辑，含直接子会话 delegated(child-observed)）授权评审并修复；`residue(report-only)`（未经会话 edit/write 观察到的改动——含 bash 途径的本会话改动与他会话遗留）与 `origin: <v|unknown> (report-only)`（外来提交段）只报告，未经用户确认归属不得修改；2026-10-08 加硬：此类项任何落盘/补录/修复动作须先获用户确认（插件 reviewPrompt 已内嵌硬话术；判例：2026-10-08 15:05 误跳事故中 residue 被违规 landing 致 .agent-experiences 草稿误删）
+- **Chosen:** 注入 scope 现携带文件级归属——`session-edited`（本会话 edit/write/batch_edit 观察到的编辑，直连调用与 Code Mode 内层调用同口径，含直接子会话 delegated(child-observed)）授权评审并修复；`residue(report-only)`（未经会话写工具观察到的改动——含 bash 途径的本会话改动与他会话遗留）与 `origin: <v|unknown> (report-only)`（外来提交段）只报告，未经用户确认归属不得修改；2026-10-08 加硬：此类项任何落盘/补录/修复动作须先获用户确认（插件 reviewPrompt 已内嵌硬话术；判例：2026-10-08 15:05 误跳事故中 residue 被违规 landing 致 .agent-experiences 草稿误删）
 - **Reason:** 评审发现按归属分类分流：session-edited/delegated 类可进修复循环；residue/origin(report-only) 类发现必须记录并上报用户，待用户确认归属后才能处理
 
 ### 触发信号降级与权威门 (2026-10-16)
@@ -85,6 +85,12 @@
 - **Chosen:** isOmoPath 增 `.agent-experiences` 三形态（`==`/`startsWith`/`includes`，与 .omo/.review-loop 同级）——经验沉淀写入（agent-experience capture/他会话 residue 草稿/INDEX 更新）不计 editPaths，不构成欠债、不入 scope。
 - **Reason:** 事故溯源：2026-10-21 NPU 会话经验写入（`~/.dotfiles/.agent-experiences/experiences/20261021-171747-1c3d.md`）被欠债门计为产品编辑→dotfiles 根误入 scope→review-loop 空转自催一轮（无产品变更的评审）。经验记忆是记忆基础设施的常态写入，与 `.review-loop/` 证据写入同类（后者已在过滤内），属基础设施噪声非产品编辑。
 - **e2e:** S16 新增（仅写 .agent-experiences 路径→gate=edits BLOCK 零注入，S4 语义同级扩展）；其余场景语义不变。
+
+### 观测覆盖扩展：Code Mode 内层写＋batch_edit 全量路径 (2026-12-30)
+- **Chosen:** ①Code Mode（opencode execute 沙箱）的内层工具调用不再漏观测——外层 execute 工具的 execute.after 事件携带 `result.output.toolCalls = [{tool, status, input}]`，其中内层 edit/write/batch_edit 调用按 BEDIT1 同口径记账进同一 sessionID 的 editPaths（status 严格＝completed 才计——缺失/未知状态不计，漏计落 residue 安全方向，失败写≠产品编辑）；②batch_edit 的 `input.edits` N 条路径全量入账（直连调用与内层途径同一实现），废弃旧「多条按一批计＝只记首路径」注释语义。取证/probe 出处：事件形状经 `review-loop/e2e/codemode-probe.ts` 活体实测（tmux 驱动 `opencode --standalone` 独立实例，实例内真实跑 Code Mode 内层 `tools.batch_edit` 双文件写；v2.6.7 单参 event 形状 `{tool,info,codemode,sessionID,agent,messageID,id,input,status,result}`），内层调用全量形状经 opencode.db `session_part.state.metadata.toolCalls` 取证（ag-6b34605c 会话）同形互证；总线 `session.tool.success` 事件 data.metadata 携带同形 toolCalls（旁证）。
+- **Reason:** 事故 ag-6b34605c：agents-agora worker 经 Code Mode 内层 `tools.batch_edit` 改文件，评审环只见外层 execute 事件、editPaths 零记账→改动误归 residue(report-only)，交付核心被 2026-10-08 判例铁律卡住（residue 未经确认不得修）。Code Mode 目录无内置 edit/write（batch-edit.ts 头注 2026-12-21 实证），内层可用写工具即插件提供的 batch_edit——内层观测面据此以 toolCalls 白名单（edit/write/batch_edit）收口。batch_edit 首路径 only 是同事故半复发面：批量 N-1 个成员会继续落 residue。
+- **约束（红线）:** 只扩观测覆盖，不改 residue 语义——真正外来改动（任务启动前遗留、他会话改动、bash 直写）仍必须 residue(report-only)（2026-10-08 判例来历）；toolCalls 缺失/截断（metadata.truncated）时漏计落 residue（安全方向）。
+- **e2e:** `review-loop/e2e/review-loop-codemode.test.ts` 四断言（内层写归 session-edited／无事件外来改动仍 residue／内层写 .review-loop/.omo 路径 isOmoPath 守卫不被绕／直连 batch_edit N 条全量入账＋失败内层不计）；既有套件语义不变。
 
 ### 绿态知识积累与自动提交推送 (2026-10-17 二批裁定；2026-10-18 加知识积累；2026-10-21 ingest 前置；2026-12-23 加规则转化分支)
 - **Chosen:** 评审循环收敛（无 blocker/high 残留）后、终闸前先落知识积累——按 project-compound Ingest 快路径：有 material（Decision/Strategy/Bug/Failed Approach 等）才写 `<项目根>/docs/agents/knowledge/`（文件缺失按需 bootstrap）；No material → 证据中注明即止、零落盘（禁为 No material 在无知识库的仓新建文件）。终闸 scope 必须含积累产物 diff，其对积累 diff 的 blocker/high 发现按轮内 finding 处理（计入轮次上限）；终闸豁免环（Trivial/记录类）积累产物随豁免无独立评审。绿后自动提交并 push：提交范围仅 scope 中 session-edited/delegated 类文件——知识库文件系本会话写入即属 session-edited，随绿提交入库（residue 与 origin(report-only) 一律不入提交，report-only 铁律不变）；当前分支非 main/master → 只 push 当前分支（无上游则 `push -u origin HEAD`），**不合并主分支**（合并仍为人工/后续显式决策，ff-only 铁律不变）；当前分支即主分支 → 直接提交推送。提交成功后向各被审根写 `.last-reviewed`＝新 HEAD（循环自身产出含知识积累视为已覆盖），hook 落下的 `.commit-flag` 惰性无害。push 失败（无远端/凭证/网络）＝上报不阻塞，本地提交保留。

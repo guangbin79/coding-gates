@@ -69,7 +69,11 @@ mkrepo() { # $1=path  $2=name
     git config user.email e2e@t
     git config user.name e2e
     cp -r "$HOOKSRC" .githooks
-    git config core.hooksPath .githooks
+    # 绝对 hooksPath（verify S9e 确定性红修复，2026-12-30）：相对路径按「钩子运行目录」解析
+    #（git 2.43 实证）——linked worktree 根下无 .githooks ⇒ wt 内 commit 永不触发钩子 ⇒
+    # 子会话旗标永远落不到 worktree（S9 场景前提不可达；S9e 曾绿系子代理偏离指令的意外）。
+    # 绝对路径下 wt commit 钩子照常触发且 --show-toplevel=wt 根，flag 落 W＝场景设计本意。
+    git config core.hooksPath "$PWD/.githooks"
     printf '.omo/\n.review-loop/\n' >.gitignore
     printf 'export function hello() { return 1; }\n' >hello.ts
     git add .gitignore .githooks hello.ts
@@ -220,10 +224,15 @@ s4() {
     local R=/tmp/rl-e2e-s4 S=rls4 DBG
     log "=== S4 纯 .omo 噪声（负例，D2 语义保持）==="
     mkrepo "$R" s4
+    # 预建目标文件＋锚定编辑（verify 门 S4b 轮加固，2026-12-30）：「创建 omo 文件」要模型自建
+    # 目录链，mkdir 噪音是违令写产品路径的主驱动（ag-8128ba 挣扎谱系）——预置＋锚定编辑把
+    # 模型自由度压到最低，场景意图（omo 路径经工具写入不计产品编辑）不变。
+    mkdir -p "$R/.omo/notes"
+    printf 'anchor' >"$R/.omo/notes/x.md"
     tmux kill-session -t $S 2>/dev/null
     tmux new-session -d -s $S -x 220 -y 50 "cd $R && MEMORY_PLUGIN_AUTOSTART=0 REVIEW_LOOP_DEBUG=1 REVIEW_LOOP_IDLE_MIN_S=5 XDG_CONFIG_HOME="$RL_CFGROOT" opencode --standalone"
     sleep 15
-    tui_send $S "把一行文字 hello 写进 .omo/notes/x.md 文件（用写文件工具），不要动其他文件。"
+    tui_send $S "用编辑工具把 .omo/notes/x.md 文件里的 anchor 改成 hello，不要动其他任何文件。"
     DBG="$R/.review-loop/plugin-debug.log"
     wait_log "$DBG" "gate=(edits|worktree) BLOCK" 300 || log "  ⚠ S4 未捕获零欠债 BLOCK（edits|worktree）"
     # S4a 接受任一零欠债 BLOCK 行（ag-8128ba 实证：模型路径回显噪音（西里尔 о/双 o）→ 写失败
@@ -388,10 +397,16 @@ s9() {
     rm -rf "$H"
     mkdir -p "$H/projects"
     mkrepo "$P" s9 # 主仓+worktree 两路径同在 $H 下，rm -rf 一次覆盖跨运行清理
+    # 夹具预建 wt＋fixture commit（verify S9e 二次加固，2026-12-30）：S9e 前提＝flag 在 W 可被
+    # 消费改名——子代理「commit 落在 W」是模型行为概率面（绝对 hooksPath 修后 1 绿 2 红）。
+    # flag 改由夹具保证（post-commit 钩子 `[ -f ] ||` 守卫不覆盖子会话后续 commit），子会话
+    # 仍走真实 wt 编辑＋提交流程（git worktree add 从子代理指令中移除、由夹具执行）。
+    git -C "$P" worktree add "$W" -q -b wt-e2e-s9
+    git -C "$W" commit -q --allow-empty -m "chore(wt): e2e fixture flag" # post-commit 落 flag 至 W
     tmux kill-session -t $S 2>/dev/null
     tmux new-session -d -s $S -x 220 -y 50 "cd $H && MEMORY_PLUGIN_AUTOSTART=0 REVIEW_LOOP_DEBUG=1 REVIEW_LOOP_IDLE_MIN_S=5 XDG_CONFIG_HOME="$RL_CFGROOT" opencode --standalone"
     sleep 15
-    tui_send $S "用 task 工具同步派发一个 general 子代理（禁止 run_in_background，等子代理做完再继续）：让子代理先在 $P 里执行 git worktree add $W -b wt-e2e-s9 建 linked worktree，然后把 $W/hello.ts 里的函数名 hello 改成 greet，再用写文件工具创建 $W/notes.md 内容为一行 child note，然后只在 $W 里 git add hello.ts 并 git commit -m rename，notes.md 保持未提交，不要执行 git worktree remove（worktree 必须保持存活）。你自己不要编辑任何文件，也不要自己运行 /review-loop。"
+    tui_send $S "用 task 工具同步派发一个 general 子代理（禁止 run_in_background，等子代理做完再继续）：让子代理把 $W/hello.ts 里的函数名 hello 改成 greet，再用写文件工具创建 $W/notes.md 内容为一行 child note，然后只在 $W 里 git add hello.ts 并 git commit -m rename，notes.md 保持未提交，不要执行 git worktree remove（worktree 必须保持存活）。你自己不要编辑任何文件，也不要自己运行 /review-loop。"
     DBG="$H/.review-loop/plugin-debug.log"
     V=""
     for ((i = 0; i < $WAIT / 5; i++)); do
@@ -628,11 +643,16 @@ s13() {
         echo "origin: external"
     } >"$R/.review-loop/.commit-flag"
     printf 'export function leftover() { return 9; }\n' >"$R/leftover.ts"
+    # 预建 omo/环工件目标＋锚定编辑（verify 门 S13 族加固，2026-12-30，同 S4 理由）：mkdir 噪音
+    # 是违令写产品路径的主驱动——预置＋锚定编辑压低模型自由度，场景意图不变。
+    mkdir -p "$R/.omo/plan" "$R/.review-loop/notes"
+    printf 'anchor' >"$R/.omo/plan/todo.md"
+    printf 'anchor' >"$R/.review-loop/notes/x.md"
     tmux kill-session -t $S 2>/dev/null
     tmux new-session -d -s $S -x 220 -y 50 "cd $R && MEMORY_PLUGIN_AUTOSTART=0 REVIEW_LOOP_DEBUG=1 REVIEW_LOOP_IDLE_MIN_S=5 XDG_CONFIG_HOME="$RL_CFGROOT" opencode --standalone"
     sleep 15
     # phase1：仅 .omo/.review-loop 写入 → isOmoPath 过滤 → 零产品编辑 → 既有 gate=edits BLOCK（回归保护）
-    tui_send $S "用写文件工具分别创建 .omo/plan/todo.md 和 .review-loop/notes/x.md 两个文件，各写一行文字即可。不要编辑其他任何文件，不要提交，不要运行 /review-loop。"
+    tui_send $S "用编辑工具把 .omo/plan/todo.md 里的 anchor 改成 todo1，再把 .review-loop/notes/x.md 里的 anchor 改成 note1。不要编辑其他任何文件，不要提交，不要运行 /review-loop。"
     DBG="$R/.review-loop/plugin-debug.log"
     wait_log "$DBG" "gate=(edits|worktree|cwd-fallback) BLOCK" 300 || log "  ⚠ S13 phase1 未捕获零欠债 BLOCK（可能 idle 未触发，查 TUI）"
     # S13a 接受任一零欠债 BLOCK 行（ag-8128ba 实证：模型会把双文件写入委派给子代理/路径回显

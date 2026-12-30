@@ -783,35 +783,22 @@ export default {
 
     // V2 工具观测：execute.after 的 event.input 直接携带工具 args（probe 实证
     // {tool,sessionID,agent,messageID,id,input,status,result}），V1 的 args-key 探测层保留。
-    ctx.tool.hook("execute.after", (event) => {
-      const tool = String(event?.tool || "").toLowerCase();
-      if (!event?.sessionID) return; // n1（终闸评审）：task 分支同样不得收编 undefined 键
-      if (tool === "task" || tool === "subagent") {
-        // v2.0.32 drift: delegation tool renamed task→subagent (e2e S8 DB 实证)
-        delegators.add(event.sessionID); // 委派观察：父会话派生子代理改代码（e2e ocr#9）
-        capFifo(delegators); // T5③ FIFO 上限
-      }
-      if (tool !== "edit" && tool !== "write" && tool !== "batch_edit") return; // Req: BEDIT1
-      if (!event?.sessionID) return;
-      const a = event?.input && typeof event.input === "object" ? event.input : {};
-      // batch_edit（Req: BEDIT1）：无合法顶层路径键，只信 edits 扫描（防诱饵键短路，评审 F1），
-      // 取首条路径记资格/账本（多条批量按一批计——逐条入 editPaths 留待需要再扩）
-      const p =
-        tool === "batch_edit" && Array.isArray(a.edits)
-          ? String(
-              a.edits.map((e) => (e && typeof e === "object" ? e.path : "")).find((v) => typeof v === "string" && v) ||
-                "",
-            )
-          : ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || argPath(a, 0);
-      if (!p) return;
-      if (isOmoPath(p)) return;
+    // editPaths 记账单点（ag-6b347c81）：单路径守卫链（isOmoPath → resolve → existsSync →
+    // 资格/账本容器）集中一处，直连途径与 Code Mode 内层途径共用同一份实现（同口径）。
+    // written 可选写入验证器（见 entryApplied）——验证失败漏计→residue（安全方向）。
+    const accountPath = (sid, p, written) => {
+      if (!sid) return; // 记账入口自守卫（终闸 ocr F1）：未来调用方跳过钩子 sessionID 门也不收编 undefined 键
+      if (!p || isOmoPath(p)) return;
       const absp = p.startsWith("/") ? p : resolve(p); // v2.0.32 drift: edit/write may pass cwd-relative path (e2e S10 实证)——server cwd 解析（standalone=TUI cwd）
       // 失败的写入不计产品编辑（ag-8128ba S4 实证：模型路径噪音→write 失败→editPaths 记录
       // 幻影路径→假欠债/假资格误注入）；execute.after 落定后成功写入文件必已存在。
       if (!existsSync(absp)) return;
+      // 已知缝隙（沿用既有语义，knowledge L114 Residual 在案）：相对路径按 server cwd 解析，
+      // 多目录拓扑（session directory≠server cwd）下会记错位——漏计落 residue（安全方向）；
+      // service 模式相对路径错误归属系既有独立任务，本单不扩。
+      if (written && !written(absp)) return;
       // plan/evidence files are not product edits — .review-loop/（评审环自身工件）、.omo、
       // .agent-experiences 子树已在上方 isOmoPath 一律排除（R1；gt-f23e94 测试钉死）
-      const sid = event.sessionID;
       productEdits.add(sid); // delegated subagent edits stay with the child session — plan neg-c verified semantics; known gap, manual /review-loop covers it
       capFifo(productEdits); // T5③ FIFO 上限
       if (!editPaths.has(sid)) editPaths.set(sid, new Map());
@@ -822,6 +809,79 @@ export default {
       if (inner.size >= 512 && !inner.has(absp))
         dbg(dbgDirs.get(sid), `editPaths inner-map cap 512 hit — skip ${absp}`);
       else inner.set(absp, Date.now());
+    };
+    // 单次写形调用的路径记账（Req: BEDIT1 扩语义，ag-6b347c81）：batch_edit 的 edits N 条
+    // 全量入账——旧行为只记首条（「多条按一批计」），其余 N-1 个成员在脏树归属时落 residue
+    //（观测面扩了但批量成员仍归外来的事故半复发面）；edit/write 走顶层路径键＋argPath 探测
+    // 回退（V1 层保留，防诱饵键短路——评审 F1）。
+    // 批量条目写入验证（终闸 B1/C1 修复）：batch_edit fail-open——失败批次（oldString 未命中，
+    // 两阶段原子零写入）以正常返回值「applied 0/N」上报，event/toolCalls status 恒 completed，
+    // existsSync 挡不住（外来脏文件必然在场）——零写入失败会把外来改动拔成 session-edited
+    //（越 2026-10-08 红线方向，38 条真实失败批次日志佐证）。内容锚验证：newString 已在场
+    //（空串替换＝oldString 已退场）才算真实写入；验证失败漏计→residue（安全方向）。CRLF/
+    // 编码差异可致假阴→漏计，同安全方向。edit/write 单路径幻影面系既有语义，本单不扩不改。
+    const entryApplied = (absp, e) => {
+      const ns = typeof e?.newString === "string" ? e.newString : "";
+      const os = typeof e?.oldString === "string" ? e.oldString : "";
+      if (!ns && !os) return false; // 无锚不验证 → 不计（保守＝residue 方向）
+      try {
+        const body = readFileSync(absp, "utf8");
+        return ns ? body.includes(ns) : !body.includes(os);
+      } catch {
+        return false;
+      }
+    };
+    const accountWriteInput = (sid, toolName, a) => {
+      if (!a || typeof a !== "object") return;
+      if (toolName === "batch_edit" && Array.isArray(a.edits)) {
+        for (const e of a.edits) {
+          const p = e && typeof e === "object" ? e.path : "";
+          if (typeof p === "string" && p) accountPath(sid, p, (absp) => entryApplied(absp, e));
+        }
+        return;
+      }
+      const p =
+        ["filePath", "file_path", "path"].map((k) => a[k]).find((v) => typeof v === "string" && v) || argPath(a, 0);
+      if (p) accountPath(sid, p);
+    };
+    // 写形工具名单单点（ocr R1）：直连途径与 Code Mode 内层途径共用同一份名单——本单就是
+    // 修「直连/内层两途径口径漂移」（ag-6b34605c），名单分开写会重造同类漂移温床。
+    const isWriteTool = (name) => name === "edit" || name === "write" || name === "batch_edit";
+    // Code Mode 内层写观测（ag-6b34605c 事故修复，ag-6b347c81）：execute 沙箱的内层工具调用
+    // 不产生 edit/write/batch_edit 工具名事件（Code Mode 目录无内置 edit/write——batch-edit.ts
+    // 头注 2026-12-21 实证），改由外层 execute 事件携带 result.output.toolCalls =
+    // [{tool,status,input}]（codemode-probe.ts 活体实测 v2.6.7 单参 event；opencode.db part
+    // state.metadata.toolCalls 取证同形）——按 BEDIT1 同口径记账到同一 sessionID。
+    // 失败内层调用不计（status 严格===completed——缺失/未知状态一律不计，漏计落 residue
+    // 安全方向，ag-8128ba 同语义；ocr R1 finding#1：宽容形会把无状态失败写拔进 session-edited，
+    // 越红线方向）；toolCalls 缺失/截断（metadata.truncated）时漏计落 residue（安全方向）——
+    // 红线：只扩观测覆盖，不改 residue 语义，真正外来改动仍 residue(report-only)（2026-10-08 判例来历）。
+    const accountCodemodeInner = (sid, result) => {
+      const calls = result?.output && Array.isArray(result.output.toolCalls) ? result.output.toolCalls : [];
+      for (const c of calls) {
+        const ct = String(c?.tool || "").toLowerCase();
+        if (!isWriteTool(ct)) continue;
+        if (c?.status !== "completed") continue; // strict: 缺失/未知状态不计（安全方向＝落 residue）
+        accountWriteInput(sid, ct, c?.input);
+      }
+    };
+    ctx.tool.hook("execute.after", (event) => {
+      const tool = String(event?.tool || "").toLowerCase();
+      if (!event?.sessionID) return; // n1（终闸评审）：task 分支同样不得收编 undefined 键
+      if (tool === "task" || tool === "subagent") {
+        // v2.0.32 drift: delegation tool renamed task→subagent (e2e S8 DB 实证)
+        delegators.add(event.sessionID); // 委派观察：父会话派生子代理改代码（e2e ocr#9）
+        capFifo(delegators); // T5③ FIFO 上限
+      }
+      if (isWriteTool(tool)) {
+        // 失败直连调用不计（终闸 B1/C1 对称化）：与内层 status 严格门同口径——thrown 失败
+        // 事件（status=error）照达钩子（B 册夹具实证）；status 缺失（旧版本）不计入此门，
+        // batch_edit 的零写入失败由 entryApplied 内容锚兜住，edit/write 维持既有语义。
+        if (event?.status && event.status !== "completed") return;
+        accountWriteInput(event.sessionID, tool, event?.input && typeof event.input === "object" ? event.input : {});
+        return;
+      }
+      if (tool === "execute") accountCodemodeInner(event.sessionID, event?.result);
     });
 
     // V2 事件：session.execution.succeeded ＝ V1 session.idle 的完成信号（V1 事件名已不存在，
