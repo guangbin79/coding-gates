@@ -83,3 +83,35 @@ The layer/adjudicator table lives in the README. This page records the C/C++ noi
 - **Fail-open**: payload drift (no `system`, missing `sessionID`), read failures and an empty policy file are silently skipped — the server is never taken down; an unknown ctx shape (no `session.hook`) registers nothing.
 - **Kill switch**: `POLICY_INJECT_OFF=1` → zero hooks registered (sibling-plugin exemption discipline).
 - **Verification**: `bash tests/policy-inject-selftest.sh` (verbatim policy file, inject semantics, kill switch, read-at-inject drift, symlink deployment form).
+
+## Porting surface (per-gate)
+
+> 扫描钉扎：2026-12-31，commit a959f0d7a3ae55ae97f2b284ab816d948d4d7bee，只读扫描（api-compat-matrix ag-ce2e42 同口径）
+> 移植面约定：今后改动某 TS/shell 适配文件时，头注释顺手补一行「移植面：真源=…；钩子面=…；纯函数=…；测试=…」（增量执行，禁批量扫旧文件）
+
+闸集合＝components.md 既有节 ∪ deploy/manifest.json mounts[]（source 在本仓）∪ repo_components[] ∪ {goal-gate, recall-check, formal-verify, ts-guard, ocr-lint-rules}；mounts 中 source 在外部的条目（agora / memory / open-code-review / silicon-memory-tui）排除。「内嵌（debt）」＝判定逻辑闭包在适配文件内、不可独立测试；移植单位＝判定逻辑＋测试，重建单位＝钩子面接线。
+
+| 闸名 | 触发面/钩子面 | 判定逻辑位置 | 测试路径 | env knob | 真源 wrap 对象 |
+|---|---|---|---|---|---|
+| req-gate | `execute.before`（req-gate/req-gate-enforcer.ts）；手动入口 /req-gate（req-gate/command.md）＋req-check CLI（req-gate/req-check） | trivial 判定（≤1文件≤20行）内嵌（debt） | tests/req-gate-path-selftest.sh | `REQ_GATE_OFF=1` | n/a（纯闸） |
+| review-loop | `execute.after` 观测＋`event.subscribe`（execution.succeeded 空闲门）注入 nudge；自配 `core.hooksPath`（review-loop/hooks/ post-commit/post-checkout/pre-push） | residue 记账/空闲门内嵌 review-loop/review-loop-trigger.ts（debt） | review-loop/e2e/review-loop-e2e.sh＋tests/test_review_loop_ledger.py | `REVIEW_LOOP_OFF=1`（＋IDLE_MIN_S/COOLDOWN_S） | n/a（纯闸） |
+| goal-gate | skill 激活（goal-gate/opencode/SKILL.md 绑定） | 判定真源＝goal-gate/module/goal-gate.md（harness 无关准则，纯文本可移植） | none | none | n/a（纯闸） |
+| recall-check | skill 激活（recall-check/opencode/SKILL.md 绑定） | 判定真源＝recall-check/module/recall-check.md | none | none | n/a（纯闸） |
+| syntax-check | `execute.after`（syntax-check/syntax-check.ts） | 裁决（error: 行＋指纹＋去重）内嵌（debt） | tests/syntax-check-selftest.sh | `SYNTAX_CHECK_OFF=1`（裁判/二进制缺失静默 fail-open） | n/a（纯闸） |
+| formal-verify | skill 激活 → formal-verify/opencode/formal-verify.sh（CLI shell） | 判定真源＝formal-verify.sh 裁决序（verdict 行短路，纯 shell 可测） | tests/formal-verify-selftest.sh＋tests/formal-verify-install-selftest.sh | `FV_TIMEOUT`（缺工具 SKIP fail-open） | n/a（纯闸） |
+| ocr-lint-rules | 外部 `ocr` CLI 全局规则层（ocr-lint-rules/rule.json symlink → ~/.opencodereview/rule.json）——非 opencode 触发 | rule.json 声明式（glob→规则映射，纯数据） | tests/ocr-lint-rules-selftest.sh | none（merge_system_rule=true 保系统维度） | n/a（纯闸） |
+| ts-guard | git pre-commit hook（ts-guard/pre-commit，./install.sh ts-guard 部署进本仓） | 判定真源＝pre-commit 脚本自身（纯 shell 可测；缺件 exit 0 fail-open） | tests/ts-guard-selftest.sh＋tests/install_sandbox.sh §9 | `GATES_TS_GUARD_REPO`（安装重定向） | n/a（纯闸） |
+| ocr-queue-gate | `tool.transform` wrap 上游 `ocr_review`（ocr-queue-gate/ocr-queue-gate.ts）；CLI 面 bin/ocr-queued.sh | flock 排队/心跳内嵌（debt；zz- 前缀保 wrap 时序） | tests/ocr-queue-gate-selftest.sh | `OCR_QUEUE_HEARTBEAT_MS`（锁失败 fail-open 直跑） | 上游 open-code-review.ts 的 `ocr_review` 工具 |
+| policy-inject | `session.hook("context")`（policy-inject/policy-inject.ts） | 内嵌（debt；payload 漂移/读失败/空文件静默 fail-open） | tests/policy-inject-selftest.sh | `POLICY_INJECT_OFF=1` | n/a（纯闸；注入 policy-inject/policy.md） |
+| agents-md-guard | `execute.after`（agents-md-guard/agents-md-guard.ts） | 判定委托 agents-md-lint CLI（纯函数可测）；适配面触发内嵌 | tests/agents-md-guard-selftest.sh | `AGENTS_MD_GUARD_OFF=1`（＋AGENTS_MD_LINT_CMD 测试缝） | n/a（纯闸） |
+| agents-md-lint | CLI（agents-md-guard/agents-md-lint；install.sh 部署 ~/.local/bin，agents-md-guard 运行时依赖） | lint 规则纯函数（CLI 自身） | tests/agents-md-lint-selftest.sh | none | n/a（纯闸） |
+| batch-edit | `tool.transform` 注册 batch_edit 工具＋`execute.after` 观测（batch-edit/batch-edit.ts） | entryApplied 内容锚内嵌（debt） | none | `BATCH_EDIT_OFF=1`/`BATCH_EDIT_LOG_OFF=1`（＋BATCH_EDIT_ROOT） | n/a（纯闸） |
+| config-restart-nudge | `fs.watch` 配置根＋`event.subscribe`＋`session.prompt`（config-restart-nudge/config-restart-nudge.ts） | 墓碑记账/父会话上溯内嵌（debt） | none | `RESTART_NUDGE_OFF=1`/`RESTART_RESUME_OFF=1`（＋WATCH_DIR/DEBOUNCE_S/COOLDOWN_S） | n/a（纯闸） |
+| genfile-guard | `execute.before`（genfile-guard/genfile-guard.ts） | 生成文件指纹内嵌（debt） | tests/genfile-guard-selftest.sh | `GENFILE_GUARD_OFF=1` | n/a（纯闸） |
+| git-guard | `execute.before`＋`execute.after`（适配 git-guard/adapters/opencode/git-guard.ts） | L2 纯函数层 git-guard/core/git-guard-core.ts（谓词库＋裁决函数，零 harness 依赖） | tests/git-guard-core-isolation-selftest.sh＋tests/git-guard-selftest.sh＋tests/git-guard-wt-gate-selftest.sh | `GIT_GUARD_OFF=1`/`GIT_GUARD_WT_GATE_OFF=1`（＋IDLE_MIN_S/NUDGE_COOLDOWN_S） | n/a（纯闸） |
+| gy-worktree-strategy | `worktree.transform` 注入 strategy 定义（gy-worktree-strategy/gy-worktree-strategy.ts） | 命名/编码名 helper 内嵌文件顶部（debt：未拆层） | tests/wt-strategy-selftest.sh | `WT_STRATEGY_OFF=1`（＋WT_FAMILY_HEX/WT_FAMILY_REGISTRY 测试缝） | opencode 原生 worktree_create（transform 扩展） |
+| settle-auto | `execute.after` 观测＋`event.subscribe` 空闲门＋`session.prompt`（settle-auto/settle-auto.ts） | 三道防环门/角色边界内嵌（debt） | tests/settle-auto-selftest.sh | `SETTLE_AUTO_OFF=1`（＋IDLE_MIN_S/NUDGE_COOLDOWN_S/CMD） | n/a（纯闸；代跑 silicon-memory settle） |
+| silicon-guard | `execute.before` bash 命令面（silicon-guard/silicon-guard.ts） | 时段闸/旧口 pattern 内嵌（debt） | tests/silicon-guard-selftest.sh | `SILICON_GUARD_OFF=1`（＋TEST_HOUR 测试缝；时段闸 fail-close） | n/a（纯闸；护 silicon-memory CLI） |
+| upgrade-sentinel | `event.subscribe`＋`session.prompt` 纯提醒（upgrade-sentinel/upgrade-sentinel.ts） | 指纹比对内嵌（debt，小） | tests/upgrade-sentinel-selftest.sh | `UPGRADE_SENTINEL_OFF=1`（＋HOME 测试缝） | n/a（纯闸；消费 upgrade-regression 哨兵指纹） |
+| wt-new | CLI（bin/wt-new；install.sh 部署 ~/.local/bin） | 内嵌 bash（debt） | tests/wt-new-selftest.sh＋tests/wt-new-branch-case.sh | none | n/a（纯闸） |
+| upgrade-regression | CLI 聚合回归（tests/upgrade-regression.sh；glob 跑 tests/*-selftest.sh 写哨兵指纹） | 脚本自身（聚合器，纯 shell） | 自身即测试聚合器 | none | n/a（纯闸） |
