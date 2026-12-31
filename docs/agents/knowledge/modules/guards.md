@@ -46,4 +46,4 @@
 - 反射新增须带触发事故（规则须溯源门同样约束反射化）；阈值/豁免变更须记本页对应行
 - 状态审计：`ls -la ~/.config/opencode/plugins/` 与本表逐行对账，孤儿/缺席即漂移信号
 
-See also: [plugin-deployment](plugin-deployment.md)
+See also: plugin-deployment（历史引用，真源 ~/.dotfiles/docs/agents/knowledge/modules/plugin-deployment.md）
