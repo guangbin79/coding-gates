@@ -1,6 +1,6 @@
 # formal-verify 双臂与串行闸纪律
 
-来源：ag-6b2f6a64-ffdbe2（flock 串行闸）＋ag-6b2f7b05-3b56f2（.py 双臂），main 9b435e1..52c7c8f。
+来源：ag-6b2f6a64-ffdbe2（flock 串行闸，merged@07e1efe）＋ag-6b2f7b05-3b56f2（.py 双臂，merged@52c7c8f），main 9b435e1..52c7c8f。
 
 ## 路由与双臂语义
 - 按扩展名路由：`.c/.cpp/.cc/.cxx`→ESBMC；`.py`→双臂串跑（esbmc Py 前端＋CrossHair，两臂结果都出）；bash/TS 及其他→显式 SKIP；目标文件不存在→SKIP（写后即删竞态，fail-open）。
@@ -48,5 +48,5 @@
 ## 验收口径
 - 串行闸 verify：shellcheck 绿＋SKIP 不等锁（elapsed≤2s）＋持锁 sleep 3 时后续 .c 调用排队等满（elapsed≥3 且 PASS）＋rc64；见 ag-6b2f6a64 verify 命令。
 - 双臂 verify：注入 bug .py→rc=1 含 ZeroDivisionError；干净 .py→「有界」＋esbmc 版本标识；契约 .py→「预算内」；open() 转换失败→rc=0 含 SKIP；.c→PASS；无参数→rc64；见 ag-6b2f7b05 verify 命令。
-- 自检：`tests/formal-verify-selftest.sh`（锁后缀回归/py 137 归超时/自检补例等六轮评审环加固，另含 verify 门 A4）。
+- 自检：`tests/formal-verify-selftest.sh`＝39/39（2026-12-31 实测 pass=39 fail=0；锁后缀回归/py 137 归超时/自检补例等六轮评审环加固，另含 verify 门 A4）。
 - 切片闸 verify（ag-6b31098a）：shellcheck＋脚本含 fw-mem.slice/systemd-run＋知识页含「三层」＋trivial .c 端到端 PASS（前缀复合不 brick 正常路径）；见 ag-6b31098a-7a179d verify 命令。
