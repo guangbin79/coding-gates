@@ -8,7 +8,7 @@
 
 ## Quick Start
 
-Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. Optional dependencies are hinted on stderr, never auto-installed: without [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) review-loop's final gate still runs — only the ocr quick screen and "ocr clean" exemption are unavailable; without `python3`/`bun` syntax-check silently skips those layers.
+Prerequisites: [opencode](https://opencode.ai) v2, `bash`, `git`. Optional dependencies are auto-installed per mapping then re-checked (apt/pip3/npm/pipx/curl; bun via its official installer, which appends PATH to your shell rc; `GATES_AUTO_INSTALL=0` opts out to hint-only); anything still missing after re-check is only hinted on stderr, never blocking: without [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) review-loop's final gate still runs — only the ocr quick screen and "ocr clean" exemption are unavailable; without `python3`/`bun` syntax-check silently skips those layers.
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git
@@ -40,7 +40,7 @@ cd coding-gates
 
 **recall-check — post-write code-recall self-check.** One component, two sides: experience captures carry a code fingerprint (write), and after each logical unit the agent queries semantic memory by summary + identifiers to avoid re-stepping known pits (check).
 
-**syntax-check — post-write syntax gate.** An `execute.after` plugin: after a checked file is written or edited it runs that layer's syntax adjudicator (10 s timeout) and appends a failure summary to the tool output so the model fixes it in place; passes stay silent. A missing adjudicator silently skips its layer — never auto-installed.
+**syntax-check — post-write syntax gate.** An `execute.after` plugin: after a checked file is written or edited it runs that layer's syntax adjudicator (10 s timeout) and appends a failure summary to the tool output so the model fixes it in place; passes stay silent. A missing adjudicator silently skips its layer — mapped tools are auto-installed first (`GATES_AUTO_INSTALL=0` opts out), and anything still missing is only hinted on stderr, never blocking.
 
 | Layer | Extensions | Adjudicator | Missing tool |
 |---|---|---|---|

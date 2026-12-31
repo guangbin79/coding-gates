@@ -8,7 +8,7 @@
 
 ## 快速开始
 
-前置：[opencode](https://opencode.ai) v2、`bash`、`git`。可选依赖缺失只 stderr 提示、绝不代装：不装 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) 则 review-loop 终闸照常、仅 ocr 快筛与「ocr 干净」豁免不可用；缺 `python3`/`bun` 则 syntax-check 对应层静默跳过。
+前置：[opencode](https://opencode.ai) v2、`bash`、`git`。可选依赖缺失先按映射代装再复检（apt/pip3/npm/pipx/curl；bun 走官方脚本、会向 shell rc 追加 PATH；`GATES_AUTO_INSTALL=0` 豁免恢复纯提示），复检仍缺只 stderr 提示不拦截：不装 [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) 则 review-loop 终闸照常、仅 ocr 快筛与「ocr 干净」豁免不可用；缺 `python3`/`bun` 则 syntax-check 对应层静默跳过。
 
 ```bash
 git clone https://github.com/guangbin79/coding-gates.git
@@ -40,7 +40,7 @@ cd coding-gates
 
 **recall-check——写后代码召回自查。** 写查同部件：经验捕获带代码指纹（写），逻辑单元完成后以摘要＋标识符查语义记忆防再踩坑（查）。
 
-**syntax-check——写盘语法闸。** `execute.after` 插件：写/改受检文件后自动跑对应层语法裁决器（10s 超时），失败摘要追加进工具输出当场喂回模型；通过即静默。裁决器缺失该层静默跳过——绝不代装。
+**syntax-check——写盘语法闸。** `execute.after` 插件：写/改受检文件后自动跑对应层语法裁决器（10s 超时），失败摘要追加进工具输出当场喂回模型；通过即静默。裁决器缺失该层静默跳过——有映射先代装（`GATES_AUTO_INSTALL=0` 豁免），复检仍缺只 stderr 提示不拦截。
 
 | 层 | 扩展名 | 裁决器 | 依赖缺失 |
 |---|---|---|---|

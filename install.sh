@@ -3,11 +3,10 @@
 # 各目标以 symlink 部署插件/命令/CLI/skill 进 ~/.config/opencode 与 ~/.local/bin；ocr-lint-rules 另部署评审规则进 ~/.opencodereview。
 # 守卫纪律：目标已存在且 readlink -f 后不指向本仓 → 拒绝覆盖 exit 1；
 # 指向本仓或不存在 → 幂等建链。
-# review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失 stderr 提示不拦截。
-# syntax-check 目标附加探测 python3／shellcheck／shfmt／ruff（运行时依赖，有映射缺失先 try_install 自动安装）与 bun（.ts 语法裁决器，无映射只提示不代装）；
-# 另探测 typescript-language-server（TS 语言服务前置件，缺失 stderr 一行提示，不代装不拦截）
+# review-loop 目标附加探测 OpenCodeReview 前置件（ocr CLI＋插件文件），缺失先 ocr_install 代装（三步照上游指引；GATES_AUTO_INSTALL=0 豁免恢复纯提示），复检仍缺 stderr 提示不拦截。
+# syntax-check 目标附加探测 python3／shellcheck／shfmt／ruff（apt/pip3 映射）、bun（官方脚本免 sudo 代装，装后 $HOME/.bun/bin 并入 PATH）与 typescript-language-server（npm 代装，npm 缺失回退 apt npm＝EACCES fail-open 边界），缺失先 try_install 自动安装；
 # （GATES_AUTO_INSTALL=0 豁免：跳过一切安装尝试恢复纯提示，沙箱/验证门专用），复检仍缺 stderr 提示不拦截。
-# formal-verify 目标附加探测 esbmc/crosshair（缺失先代装：esbmc pinned v8.9 release zip 自定义安装进 ~/.local/opt＋软链、crosshair 走 pipx——pipx 缺失只提示；GATES_AUTO_INSTALL=0 豁免同上），复检仍缺 stderr 提示不拦截。
+# formal-verify 目标附加探测 esbmc/crosshair（缺失先代装：esbmc pinned v8.9 release zip 自定义安装进 ~/.local/opt＋软链、crosshair 走 pipx——pipx 缺失先 try_install 代装；GATES_AUTO_INSTALL=0 豁免同上），复检仍缺 stderr 提示不拦截。
 # formal-verify 目标另部署 fw-mem.slice 切片总额闸（unit cp 落盘进 ~/.config/systemd/user＋systemctl --user daemon-reload＋--runtime set-property 即时生效——持久权威恒为 unit 文件；
 # 异源 unit 在场跳过不覆盖；systemctl 缺失/用户 bus 不可用/GATES_AUTO_INSTALL=0 豁免——stderr 一行提示不拦截，formal-verify.sh 运行期 fail-open 直跑兜底）。
 set -euo pipefail
@@ -43,13 +42,30 @@ link() {
 }
 
 # ocr_hint：探测 OpenCodeReview 前置件（ocr CLI＋~/.config/opencode/plugins/open-code-review.ts），
-# 缺任一件向 stderr 打缺失清单与安装指引；恒返回 0——不代装、不拦截（仅 review-loop 分支调用）。
+# 缺失先 ocr_install 代装（GATES_AUTO_INSTALL=0 豁免），复检仍缺向 stderr 打缺失清单与安装指引；恒返回 0——不拦截（仅 review-loop 分支调用）。
 ocr_plugin_present() { [ -e "$PLUGINS/open-code-review.ts" ] || [ -L "$PLUGINS/open-code-review.ts" ]; } # 三处共用判定（悬挂链接算在位）——防漂移
+# ocr_install：OpenCodeReview 代装三步照上游指引——npm 全局装 CLI→插件文件缺失才 curl 上游 raw 落盘（在场/悬挂链一律不覆盖）→
+# ~/.config/opencode 插件依赖 npm install；npm/curl 缺失 return 1（npm 本体不自装）；输出全吞，成败由 ocr_hint 复检裁定。
+ocr_install() {
+    if ! command -v npm >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then return 1; fi
+    npm install -g @alibaba-group/open-code-review >/dev/null 2>&1 || true
+    if ! ocr_plugin_present; then
+        mkdir -p "$PLUGINS" 2>/dev/null || true
+        curl -fsSL https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/opencode/open-code-review.ts -o "$PLUGINS/open-code-review.ts" >/dev/null 2>&1 || true
+    fi
+    (cd "$HOME/.config/opencode" && npm install @opencode-ai/plugin @opencode/plugin@beta) >/dev/null 2>&1 || true
+    return 0
+}
 ocr_hint() {
     local missing=""
     command -v ocr >/dev/null 2>&1 || missing="ocr CLI"
     ocr_plugin_present || missing="${missing:+$missing、}~/.config/opencode/plugins/open-code-review.ts"
-    [ -n "$missing" ] || return 0
+    # 代装触发：有缺件，或 CLI＋插件文件在位但插件依赖目录缺（第三步复检盲区）——提示触发面保持 CLI＋文件两件不变（install_sandbox §6 断言锚，勿扩）
+    if [ "${GATES_AUTO_INSTALL:-1}" != "0" ] && { [ -n "$missing" ] || { ocr_plugin_present && [ ! -d "$HOME/.config/opencode/node_modules/@opencode-ai/plugin" ]; }; }; then
+        ocr_install || true
+        command -v ocr >/dev/null 2>&1 && ocr_plugin_present && return 0 # 复检过＝静默
+    fi
+    [ -n "$missing" ] || return 0 # 盲区代装后两件在位而依赖目录仍缺：不进提示面（锚不扩）
     cat >&2 <<EOF
 提示：未检测到 OpenCodeReview（缺失：$missing）——review-loop 评审矩阵的 ocr_review 快筛与「ocr 干净」豁免不可用（终闸不受影响）。安装（上游文档 https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md）：
   npm install -g @alibaba-group/open-code-review
@@ -116,7 +132,8 @@ probe() {
 
 # try_install <tool>：缺依赖按映射尝试自动安装（输出全吞，成败由调用方复检裁定）；恒不拦截。
 # 仅 Linux；apt-get 用绝对路径——sudo 无 secure_path 的系统上裸名按调用者 PATH 解析，可被劫持到 root 执行位（C册终闸 F1）；
-# sudo -n 免交互，无 sudo/无缓存即失败；ruff 走 pip3 --user 免 sudo，无 pip3 fallback 装 python3-pip。
+# sudo -n 免交互，无 sudo/无缓存即失败；ruff 走 pip3 --user 免 sudo，无 pip3 fallback 装 python3-pip；
+# pipx 走 sudo apt-get；bun 走官方 curl 脚本免 sudo（装后 $HOME/.bun/bin 并入 PATH）；typescript-language-server 走 npm i -g，npm 缺失回退 sudo apt npm。
 try_install() {
     [ "$(uname -s)" = "Linux" ] || return 1
     case "$1" in
@@ -130,12 +147,25 @@ try_install() {
             sudo -n /usr/bin/apt-get install -y python3-pip >/dev/null 2>&1 && pip3 install --user ruff >/dev/null 2>&1
         fi
         ;;
+    pipx) sudo -n /usr/bin/apt-get install -y pipx >/dev/null 2>&1 ;;
+    bun)
+        curl -fsSL https://bun.sh/install 2>/dev/null | bash >/dev/null 2>&1 # 官方脚本免 sudo
+        [ -d "$HOME/.bun/bin" ] && export PATH="$HOME/.bun/bin:$PATH"        # 装后并入 PATH 供复检 probe 命中
+        ;;
+    typescript-language-server)
+        if command -v npm >/dev/null 2>&1; then
+            npm install -g typescript typescript-language-server >/dev/null 2>&1
+        else
+            # apt-npm 全局前缀 root 属主：无 sudo npm i -g 恒 EACCES＝已知 fail-open 边界（复检仍缺走提示兜底）
+            sudo -n /usr/bin/apt-get install -y npm >/dev/null 2>&1 && npm install -g typescript typescript-language-server >/dev/null 2>&1
+        fi
+        ;;
     *) return 1 ;;
     esac
 }
 
 # deps_hint：探测 syntax-check 运行时依赖（python3 .py 语法执行器、shellcheck .sh lint、ruff .py lint、shfmt .sh 格式臂、
-# bun .ts 语法裁决器——bun 无 try_install 映射只提示不代装），
+# bun .ts 语法裁决器、typescript-language-server TS 语言服务——均有 try_install 映射），
 # 缺失先 try_install（GATES_AUTO_INSTALL=0 豁免跳过一切安装尝试），复检仍缺/不可行者打原提示兜底；
 # 恒返回 0——不拦截部署（仅 syntax-check 分支调用）。
 deps_hint() {
@@ -144,7 +174,8 @@ deps_hint() {
     probe shellcheck || missing="${missing:+$missing }shellcheck"
     probe shfmt || missing="${missing:+$missing }shfmt"
     probe ruff || missing="${missing:+$missing }ruff"
-    probe bun || missing="${missing:+$missing }bun" # 无 try_install 映射：try_install 落 *) return 1，缺则只提示
+    probe bun || missing="${missing:+$missing }bun"
+    probe typescript-language-server || missing="${missing:+$missing }typescript-language-server"
     [ -n "$missing" ] || return 0
     if [ "${GATES_AUTO_INSTALL:-1}" != "0" ]; then
         # shellcheck disable=SC2086 # 缺失清单空格分词逐项安装
@@ -161,6 +192,7 @@ deps_hint() {
         [[ "$remain" == *shfmt* ]] && echo "  apt install shfmt        # .sh 格式臂"
         [[ "$remain" == *ruff* ]] && echo "  pip install ruff         # .py lint 层"
         [[ "$remain" == *bun* ]] && echo "  curl -fsSL https://bun.sh/install | bash  # .ts 语法层裁决器"
+        [[ "$remain" == *typescript-language-server* ]] && echo "  npm install -g typescript typescript-language-server  # TS 语言服务"
         true
     } >&2 || true
     return 0
@@ -194,7 +226,7 @@ fv_install_esbmc() {
 }
 
 # fv_hint：探测 formal-verify 运行时依赖（esbmc C/C++ 臂、crosshair Python 臂），缺失先代装
-# （GATES_AUTO_INSTALL=0 豁免——deps_hint 同款；esbmc 走 fv_install_esbmc，crosshair 走 pipx、pipx 缺失不代装只提示），
+# （GATES_AUTO_INSTALL=0 豁免——deps_hint 同款；esbmc 走 fv_install_esbmc，crosshair 走 pipx、pipx 缺失先 try_install 代装），
 # 复检仍缺 stderr 一行提示；恒返回 0——不拦截（仅 formal-verify 分支调用；缺工具对应臂运行时 SKIP fail-open）。
 fv_hint() {
     local missing="" remain="" t px=""
@@ -206,7 +238,9 @@ fv_hint() {
         for t in $missing; do
             case "$t" in
             esbmc) fv_install_esbmc ;;
-            crosshair) if command -v pipx >/dev/null 2>&1; then pipx install crosshair-tool >/dev/null 2>&1 || true; fi ;; # 输出全吞：成败由复检裁定（try_install 同款）
+            crosshair)
+                command -v pipx >/dev/null 2>&1 || try_install pipx || true # pipx 缺失先 apt 代装（输出全吞）
+                pipx install crosshair-tool >/dev/null 2>&1 || true ;;      # 输出全吞：成败由复检裁定（try_install 同款）
             esac
         done
     fi
@@ -214,7 +248,7 @@ fv_hint() {
     for t in $missing; do command -v "$t" >/dev/null 2>&1 || [ -x "$BIN/$t" ] || remain="${remain:+$remain、}$t"; done # -x $BIN：代装落点不在 PATH 不误报缺失
     [ -n "$remain" ] || return 0
     # 提示尽力而为：stderr 不可写（如 2>&-）时吞掉写失败，不改安装器退出码（deps_hint 同款守卫）
-    case "$remain" in *crosshair*) command -v pipx >/dev/null 2>&1 || px="（本机缺 pipx，不代装 pipx）" ;; esac
+    case "$remain" in *crosshair*) command -v pipx >/dev/null 2>&1 || px="（pipx 仍缺——apt install pipx 后 pipx install crosshair-tool）" ;; esac
     echo "提示：formal-verify 缺失运行时工具（$remain）$px——对应臂运行时 SKIP 不拦截；esbmc 见 ESBMC GitHub release v8.9 esbmc-linux.zip（解压后 ln -sf release/bin/esbmc 进 ~/.local/bin），crosshair 用 pipx install crosshair-tool" >&2 || true
     return 0
 }
@@ -308,8 +342,6 @@ silicon-guard)
 syntax-check)
     link "$PLUGINS/syntax-check.ts" "$REPO/syntax-check/syntax-check.ts"
     deps_hint
-    # TS 语言服务前置件探测（ocr_hint 先例：提示不代装不拦截；措辞禁含 bun/python3 子串——install_sandbox §7 补齐即静默锚逐字 grep）
-    command -v typescript-language-server >/dev/null 2>&1 || echo "提示：未检测到 typescript-language-server——TS 语言服务不可用；建议 npm install -g typescript typescript-language-server（提示不拦截）" >&2 || true
     ;;
 ocr-queue-gate)
     # 部署名 zz- 前缀钉尾：opencode 按 plugins 文件名字典序串行执行各插件的 tool.transform
