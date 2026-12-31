@@ -50,8 +50,14 @@ ocr_install() {
     if ! command -v npm >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then return 1; fi
     npm install -g @alibaba-group/open-code-review >/dev/null 2>&1 || true
     if ! ocr_plugin_present; then
+        local tmp=""
         mkdir -p "$PLUGINS" 2>/dev/null || true
-        curl -fsSL https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/opencode/open-code-review.ts -o "$PLUGINS/open-code-review.ts" >/dev/null 2>&1 || true
+        # tmp 下载＋成功门控 mv：传输中断残片不落自动执行落点——ocr_plugin_present 判残文件在位＝永久静默中毒（R1-C①）
+        if tmp="$(mktemp 2>/dev/null)" && curl -fsSL --connect-timeout 15 --speed-time 30 --speed-limit 10240 https://raw.githubusercontent.com/alibaba/open-code-review/main/plugins/open-code-review/opencode/open-code-review.ts -o "$tmp" 2>/dev/null; then
+            mv -f "$tmp" "$PLUGINS/open-code-review.ts" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+        else
+            rm -f "$tmp" 2>/dev/null || true # 失败清残：落点保持缺席→重跑重装（复检仍缺走提示兜底面不变）
+        fi
     fi
     (cd "$HOME/.config/opencode" && npm install @opencode-ai/plugin @opencode/plugin@beta) >/dev/null 2>&1 || true
     return 0
