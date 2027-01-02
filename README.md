@@ -66,6 +66,7 @@ cd coding-gates
 | review-loop | `~/.config/opencode/commands/review-loop.md` | `review-loop/command/review-loop.md` |
 | goal-gate | `~/.config/opencode/skills/goal-gate` | `goal-gate/opencode` |
 | recall-check | `~/.config/opencode/skills/recall-check` | `recall-check/opencode` |
+| dispatch-gate | `~/.config/opencode/plugins/dispatch-gate-enforcer.ts` | `dispatch-gate/dispatch-gate-enforcer.ts` |
 | syntax-check | `~/.config/opencode/plugins/syntax-check.ts` | `syntax-check/syntax-check.ts` |
 | ocr-queue-gate | `~/.config/opencode/plugins/zz-ocr-queue-gate.ts` | `ocr-queue-gate/ocr-queue-gate.ts` |
 | ocr-lint-rules | `~/.opencodereview/rule.json` | `ocr-lint-rules/rule.json` |

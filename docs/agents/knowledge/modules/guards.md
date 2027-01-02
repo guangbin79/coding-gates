@@ -17,6 +17,7 @@
 | review-loop-trigger | review-loop | nudge | — | coding-gates install.sh |
 | config-restart-nudge | .agent/README.md 生效纪律节 | nudge | — | coding-gates install.sh |
 | agora 写闸/审批门（plugins/agora/） | agora 派发协议（skills agora-dispatch-gate/agora-ops） | hard 拦截 | 豁免面 B3（/tmp/opencode、非 git 仓、enforce off） | agents-agora（C 节逐字 cp 契约） |
+| dispatch-gate-enforcer | agora-dispatch-gate skill＋harness-principles P1/P2 | hard 拦截（内错 fail-open） | DISPATCH_GATE_OFF＝1、只读 agent、marker 在场 | coding-gates install.sh |
 | memory.ts（semantic-memory 注入） | experience-memory | 开工注入 | — | silicon-memory install.sh 后 cp（源仓契约，禁 symlink） |
 
 ## Harness 内建（非插件）
@@ -32,6 +33,14 @@
 | 反射 | 退役时点 | 备注 |
 |---|---|---|
 | context-mode 1.0.169 | V1→V2 迁移期 | 仅 V1 时代装载（本地 sentinel 补丁）；V2 配置/插件面零残留，知识页存档、维护契约作废 |
+
+## 增补：dispatch-gate-enforcer 派发面仪式闸（2027-01-02）
+
+- 拦截面：execute.before 平名 subagent／session.create／automation.create（subagent 已实证；后两平名未实证，debug 留痕观察探针 MISS 即无覆盖不报错）
+- 仪式语义：仅校验 marker `~/.agents-agora-plaza/state/dispatch-gate/<sessionID>.md` 存在性（抛错型读，禁 existsSync——EACCES 静默 false＝fail-close 违背设计），不校验内容（req-gate 同信任模型）；不引入 agora B3 豁免（/tmp、非 git 仓照拦，比 agora 面严是设计本意）
+- 豁免：只读 agent 集 {explore, vision}（文件头常量）；DISPATCH_GATE_OFF=1 服务级 kill switch；marker 在场
+- 溯源：2027-01-02 用户裁定补派发面缺口（非 agora 面委托绕过三可定档），取代待事故反射化；派发前只读评审五处改单吸收
+- 已知盲区（显式接受）：automation code action 运行时 send、shell/CLI 直跑无头会话不经本闸
 
 ## 增补：git-guard add 冲突标记咽喉闸（2026-12-10）
 
