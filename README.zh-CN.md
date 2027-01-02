@@ -38,6 +38,8 @@ cd coding-gates
 
 **goal-gate——目标资格审查门。** 作用于派发链之前：三查——可达成（现场勘察环境，禁凭记忆）、可验证（验收口径机械可判）、两层收口（目标→子目标→叶子三层树）；超限复杂度回给目标来源方，不越权深拆。判据真源：`goal-gate/module/goal-gate.md`。
 
+**sdd-lint——计划文档 Dispatch 字段校验闸。** bash CLI（零外部依赖）：校验 writing-plans 产出计划文档（`### Task N:` 块）的机器可读 **Dispatch:** 行——R1 块内必有 Dispatch 行；R2 四字段齐备（id/depends-on/accept/parallel-safe）；R3 id 与任务号一致；R4 depends-on 仅向后引用且 id 存在（none 合法，结构无环）；R5 accept 非空（含反引号命令）；R6 parallel-safe 仅 yes|no。无参缺省扫 `docs/superpowers/plans/*.md`，违规逐条报（文件:行号＋规则号＋原因），有违规退出 1。
+
 **recall-check——写后代码召回自查。** 写查同部件：经验捕获带代码指纹（写），逻辑单元完成后以摘要＋标识符查语义记忆防再踩坑（查）。
 
 **syntax-check——写盘语法闸。** `execute.after` 插件：写/改受检文件后自动跑对应层语法裁决器（10s 超时），失败摘要追加进工具输出当场喂回模型；通过即静默。裁决器缺失该层静默跳过——有映射先代装（`GATES_AUTO_INSTALL=0` 豁免），复检仍缺只 stderr 提示不拦截。

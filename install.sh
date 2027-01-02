@@ -341,6 +341,7 @@ settle-auto)
 agents-md-guard)
     link "$PLUGINS/agents-md-guard.ts" "$REPO/agents-md-guard/agents-md-guard.ts"
     link "$BIN/agents-md-lint" "$REPO/agents-md-guard/agents-md-lint" # 闸运行时依赖：AGENTS_MD_LINT_CMD 默认命令（2026-12-28 自 dotfiles bin/ 迁入，工具依赖统一本仓部署）
+    link "$BIN/sdd-lint" "$REPO/sdd-lint/sdd-lint.sh"                 # 计划文档 Dispatch 字段校验闸 CLI（纯工具无插件面，随本部署面同落）
     ;;
 silicon-guard)
     link "$PLUGINS/silicon-guard.ts" "$REPO/silicon-guard/silicon-guard.ts"
