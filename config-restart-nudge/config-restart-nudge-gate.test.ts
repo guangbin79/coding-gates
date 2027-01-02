@@ -77,13 +77,19 @@ setRoster({
 });
 await allowed("opencode service restart");
 
-// ⑤ 用户同意面：=1（前置/export 形）放行；=0/=false 仍拦
+// ⑤ 用户同意面：=1（前置/export 形/bash -c 内嵌）放行；=0/=false/=true 仍拦；跨段/参数位/后段 export 不算同意
 setRoster({ ses_task: { ts: Date.now(), state: "busy", pid: process.pid } });
 await allowed("OPENCODE_RESTART_CONSENT=1 opencode service restart");
 await allowed("export OPENCODE_RESTART_CONSENT=1 && opencode service restart");
+await allowed('bash -c "OPENCODE_RESTART_CONSENT=1 opencode service restart"');
+await allowed("OPENCODE_RESTART_CONSENT=1 bash -c 'opencode service restart'");
 await blocked("OPENCODE_RESTART_CONSENT=0 opencode service restart");
 await blocked("OPENCODE_RESTART_CONSENT=false opencode service restart");
+await blocked("OPENCODE_RESTART_CONSENT=true opencode service restart");
 await blocked("echo OPENCODE_RESTART_CONSENT=1 && opencode service restart"); // 参数位≠赋值位，不算同意
+await blocked("opencode service restart; export OPENCODE_RESTART_CONSENT=1"); // 后段 export 不前向生效
+await blocked("OPENCODE_RESTART_CONSENT=1; opencode service restart"); // 裸赋值非 export 不跨段
+await blocked("OPENCODE_RESTART_CONSENT=1 echo ok && opencode service restart"); // 赋值仅作用 echo
 
 // ⑥ 多形态命中：stop/绝对/相对路径/env 前缀/多段（&&/;/||/|）/bash -c/sh -c
 for (const c of [
@@ -97,6 +103,16 @@ for (const c of [
   "cat x | grep y; opencode service stop",
   'bash -c "opencode service restart"',
   "sh -c 'opencode service stop'",
+  "echo hi\nopencode service restart", // 换行是命令分隔符
+  "echo $(opencode service restart)", // 命令替换会执行
+  "echo `opencode service restart`", // 反引号替换会执行
+  "(opencode service restart)", // 子壳会执行
+  "eval 'opencode service restart'",
+  "exec opencode service restart",
+  "command opencode service restart",
+  "sudo -u root opencode service restart",
+  "env -i opencode service restart",
+  "nice -n 5 opencode service restart",
 ]) {
   await blocked(c);
 }
@@ -109,6 +125,7 @@ for (const c of [
   'echo "opencode service restart"',
   "grep 'opencode service restart' notes.txt",
   "echo hello && grep opencode service restart x.txt",
+  "echo a\\; opencode service restart", // \; 是转义字符非分隔符，不拆段
 ]) {
   await allowed(c);
 }

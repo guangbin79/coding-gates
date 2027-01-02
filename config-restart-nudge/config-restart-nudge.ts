@@ -143,7 +143,8 @@ export default {
     // 用户明确同意（OPENCODE_RESTART_CONSENT=1，=0/false 非同意）放行；无 busy 放行＋debug；
     // 名册非 ENOENT 错误/内部异常 → fail-open 放行＋无条件日志（房屋模式）。kill switch: RESTART_GATE_OFF=1。
     if (process.env.RESTART_GATE_OFF !== "1" && typeof ctx?.tool?.hook === "function") {
-      // 引号感知切分：段分隔（&&/||/;/|/&）与 token 均不在引号内断开——echo "opencode service restart" 等文本不误拦
+      // 引号/转义感知切分：段分隔（换行、&&/||/;/|/&）与 token 均不在引号内断开；\x 转义对原样入 token
+      // 不拆段——echo "opencode service restart" 文本、echo a\; x 转义均不误拦
       const segments = (cmd) => {
         const segs = [];
         let cur = [];
@@ -167,28 +168,54 @@ export default {
           } else if (c === '"' || c === "'") {
             tok += c;
             q = c;
-          } else if (c === ";" || c === "|" || c === "&") {
+          } else if (c === "\\") {
+            tok += c;
+            if (i + 1 < s.length) {
+              tok += s[i + 1];
+              i++;
+            }
+          } else if (c === "\n" || c === ";" || c === "|" || c === "&") {
             endSeg();
-            if (s[i + 1] === c) i++;
+            if (c !== "\n" && s[i + 1] === c) i++;
           } else if (/\s/.test(c)) endTok();
           else tok += c;
         }
         endSeg();
         return segs;
       };
-      const unq = (t) => t.replace(/^["']/, "").replace(/["']$/, "");
-      // 前缀位扫描：export/透明启动器/env 赋值逐个走——consent 只认赋值位（echo 参数位不算同意），
-      // 返回首个命令 token 下标
+      // 还原 token 本体：反复剥引号与包裹语法（$()/反引号/子壳括号/转义反斜杠）
+      const norm = (t) => {
+        let v = String(t);
+        for (;;) {
+          const s = v.replace(/^["'`$({[\\]+/, "").replace(/["'`)}\];]+$/, "");
+          if (s === v) return v;
+          v = s;
+        }
+      };
+      // 前缀位扫描：透明启动器（含 exec/command）与 env 赋值逐个走；启动器紧跟的旗标不令扫描早停
+      // （带值旗标 -u/-n 连值同跳）。consent 仅 =1 算（=0/false/其他非同意）；exported＝本段 consent 带 export 前缀
+      const PREFIX = new Set(["export", "env", "nohup", "nice", "sudo", "time", "exec", "command"]);
+      const VAL_FLAG = new Set(["-u", "--user", "-n", "--adjustment"]);
       const prefixScan = (seg) => {
         let consent = false;
+        let exported = false;
         let i = 0;
-        const PREFIX = new Set(["export", "env", "nohup", "nice", "sudo", "time"]);
-        while (i < seg.length && (PREFIX.has(seg[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(seg[i]))) {
-          const m = /^OPENCODE_RESTART_CONSENT=(.*)$/.exec(seg[i]);
-          if (m) consent = ["1", "true"].includes(unq(m[1]).toLowerCase()); // =0/=false/其他一律非同意
-          i++;
+        while (i < seg.length) {
+          const t = seg[i];
+          const m = /^OPENCODE_RESTART_CONSENT=(.*)$/.exec(t);
+          if (m) {
+            const ok = norm(m[1]) === "1";
+            consent = consent || ok;
+            exported = exported || (ok && seg.slice(0, i).includes("export"));
+            i++;
+          } else if (PREFIX.has(t) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) {
+            i++;
+          } else if (t.startsWith("-") && i > 0 && PREFIX.has(seg[i - 1])) {
+            i++;
+            if (VAL_FLAG.has(t) && i < seg.length && !seg[i].startsWith("-")) i++;
+          } else break;
         }
-        return { consent, i };
+        return { consent, exported, i };
       };
       // 名册 busy 扫描：ENOENT＝无在册 → 空；其余读/解析错误上抛 → 外层 fail-open＋无条件日志
       const busyList = () => {
@@ -205,27 +232,40 @@ export default {
           .filter(([sid, t]) => !!sid && t && typeof t === "object" && t.state === "busy" && writerAlive(t.pid))
           .map(([sid, t]) => ({ sid, ts: Number(t.ts) || 0 }));
       };
-      const isRestartCmd = (segs) => {
-        for (const seg of segs) {
-          // bash/sh -c 内嵌脚本：剥引号后重切递归（'opencode service restart' 整 token 需还原成命令串）
-          if (/^(bash|sh|zsh)$/.test(seg[0] || "")) {
-            const ci = seg.findIndex((t, i) => i > 0 && !t.startsWith("-"));
-            if (ci > 1 && seg.slice(1, ci).every((t) => t.startsWith("-"))) {
-              if (isRestartCmd(segments(seg.slice(ci).map(unq).join(" ")))) return true;
-              continue;
-            }
-          }
-          // 命令位＝前缀位之后的 token；basename 恰为 opencode 且后随 service restart/stop
-          const { i } = prefixScan(seg);
-          const base = unq(seg[i] || "")
+      // 命中＋同意一并分析：consent 只累计到命中段及之前（同段前缀赋值恒有效；跨段仅 export 前缀
+      // 生效——子进程只继承 export），bash/sh/zsh -c 与 eval 内嵌脚本、$()/反引号替换内容递归。
+      // 输入单调缩短（内层恒为子串）必终止。
+      const analyze = (cmd, inherited = false) => {
+        let exported = inherited;
+        for (const m of String(cmd).matchAll(/`([^`]*)`|\$\(([^)]*)\)/g)) {
+          const r = analyze(m[1] ?? m[2], exported);
+          if (r.hit) return r;
+          if (r.consent) exported = true;
+        }
+        for (const seg of segments(cmd)) {
+          const p = prefixScan(seg);
+          const base = norm(seg[p.i] || "")
             .split("/")
             .pop();
-          if (base === "opencode" && seg[i + 1] === "service" && (seg[i + 2] === "restart" || seg[i + 2] === "stop"))
-            return true;
+          if (
+            base === "opencode" &&
+            norm(seg[p.i + 1] || "") === "service" &&
+            ["restart", "stop"].includes(norm(seg[p.i + 2] || ""))
+          )
+            return { hit: true, consent: p.consent || exported };
+          if (p.exported) exported = true;
+          if (/^(bash|sh|zsh|eval)$/.test(base || "")) {
+            const ci = seg.findIndex((t, j) => j > p.i && !t.startsWith("-"));
+            const flags = seg.slice(p.i + 1, ci);
+            if (ci > p.i && (base === "eval" || (flags.length > 0 && flags.every((t) => t.startsWith("-"))))) {
+              const r = analyze(seg.slice(ci).map(norm).join(" "), exported || p.consent);
+              if (r.hit) return r;
+              if (r.consent) exported = true;
+            }
+          }
         }
-        return false;
+        return { hit: false, consent: exported };
       };
-      const hasConsent = (segs) => segs.some((seg) => prefixScan(seg).consent);
       ctx.tool.hook("execute.before", async (event) => {
         let block = "";
         try {
@@ -233,9 +273,9 @@ export default {
           if (tool !== "bash" && tool !== "shell") return;
           const cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
           if (!cmd) return;
-          const segs = segments(cmd);
-          if (!isRestartCmd(segs)) return;
-          if (hasConsent(segs)) {
+          const r = analyze(cmd);
+          if (!r.hit) return;
+          if (r.consent) {
             dbg(`restart allowed by explicit consent: ${cmd}`);
             return;
           }
