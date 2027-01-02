@@ -57,6 +57,19 @@ export default {
     };
 
     ctx.tool.hook("execute.before", async (event: ToolEvent) => {
+      // spike 记录器（marker 门控诊断仪）：钉在钩子最前端、独立于拦截逻辑——
+      // SPIKE marker 在场时无条件留一行工具名＋ISO 时间戳到 gate-spike.log，定案
+      // 「execute.before 是否对某面触发」；抛错型读判定，读取异常≠不存在时跳过记录
+      // （fail-open），marker 缺席零记录、零行为变化
+      try {
+        readFileSync(`${MARKER_DIR}/SPIKE`, "utf8");
+        appendFileSync(
+          `${MARKER_DIR}/gate-spike.log`,
+          `[${new Date().toISOString()}] tool=${String(event?.tool || "")}\n`,
+        );
+      } catch {
+        // ENOENT＝marker 缺席；EACCES/EISDIR 等读取异常一律跳过（fail-open）
+      }
       let block = "";
       try {
         const tool = String(event?.tool || "").toLowerCase();

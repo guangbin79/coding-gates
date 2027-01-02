@@ -108,6 +108,17 @@ catch (e: any) { if (!String(e?.message).includes("dispatch-gate")) die(1, "agen
 // 无 sessionID 事件 → 早退放行（契约钉死）
 try { await h6.cb({ tool: "subagent", input: { agent: "general", prompt: "x" } }); }
 catch (e: any) { die(1, "no-sessionID gated: " + e?.message); }
+
+// a9 无 SPIKE marker＋任意调用 → gate-spike.log 不产生（零记录契约）
+try { await call(h6, "read", { path: "/x" }); } catch {}
+if (existsSync(`${MARKER_DIR}/gate-spike.log`)) die(1, "a9 spike log created without SPIKE marker");
+
+// a10 有 SPIKE marker＋非覆盖集工具名调用 → gate-spike.log 恰 +1 行且含该工具名
+writeFileSync(`${MARKER_DIR}/SPIKE`, "spike");
+try { await call(h6, "read", { path: "/x" }); } catch {}
+const spike = readFileSync(`${MARKER_DIR}/gate-spike.log`, "utf8").split("\n").filter((l) => l.trim());
+if (spike.length !== 1) die(1, "a10 spike line count=" + spike.length + " (want 1)");
+if (!spike[0].includes("read")) die(1, "a10 spike line missing tool name: " + spike[0]);
 console.log("behavior-ok");
 EOF
 if out="$(HOME="$SCRATCH" bun run "$SCRATCH/behavior.ts" 2>&1)"; then
