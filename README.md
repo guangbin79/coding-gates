@@ -53,7 +53,7 @@ cd coding-gates
 
 **formal-verify — on-demand formal verification.** Routes by extension: `.c`/`.cpp`/`.cc`/`.cxx` run ESBMC, `.py` runs ESBMC's Python frontend plus CrossHair contract checking (either arm's true counterexample FAILs), bash/TS explicitly SKIPped; a missing tool fail-open SKIPs its arm with an install hint. C entry semantics: calling `main` with concrete arguments verifies only that concrete path — pass the parameters in as uninitialized locals to verify all inputs. Judgment order, SKIP taxonomy and contracts: [docs/components.md](docs/components.md).
 
-**ocr-lint-rules — global ocr review rules.** Deploys `ocr-lint-rules/rule.json` as a symlink to `~/.opencodereview/rule.json` — the [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) `ocr` CLI's global review-rules layer — so editing the repo file takes effect immediately, no reinstall; **ocr-queue-gate — OCR serial queue.** Wraps the upstream `ocr_review` tool so concurrent reviews queue serially instead of racing the shared local endpoint, with a heartbeat marker so a long queue wait doesn't look like a hung session.
+**ocr-lint-rules — global ocr review rules.** Deploys `ocr-lint-rules/rule.json` as a symlink to `~/.opencodereview/rule.json` — the [OpenCodeReview](https://github.com/alibaba/open-code-review/blob/main/plugins/open-code-review/opencode/README.md) `ocr` CLI's global review-rules layer — so editing the repo file takes effect immediately, no reinstall; **ocr-queue-gate — OCR serial queue.** Wraps the upstream `ocr_review` tool so concurrent reviews queue serially instead of racing the shared local endpoint, with a heartbeat marker so a long queue wait doesn't look like a hung session. **sdd-plan-gate — plan-document write gate.** An `execute.before` plugin: an edit/write/batch_edit landing in `docs/superpowers/plans/*.md` materializes the post-write final content to a temp file, runs `sdd-lint` on it, and blocks the write with the findings verbatim on violations (`SDD_PLAN_GATE_OFF=1` opts out); the `/sdd-lint` command is the on-demand entry to the same linter.
 
 ## Deployment Targets
 
@@ -73,6 +73,8 @@ cd coding-gates
 | config-restart-nudge | `~/.config/opencode/plugins/config-restart-nudge.ts` | `config-restart-nudge/config-restart-nudge.ts` |
 | policy-inject | `~/.config/opencode/plugins/policy-inject.ts` | `policy-inject/policy-inject.ts` |
 | policy-inject | `~/.config/opencode/plugins/policy-inject/policy.md` | `policy-inject/policy.md` |
+| sdd-plan-gate | `~/.config/opencode/plugins/sdd-plan-gate.ts` | `sdd-plan-gate/sdd-plan-gate.ts` |
+| sdd-plan-gate | `~/.config/opencode/commands/sdd-lint.md` | `sdd-lint/command.md` |
 
 ## Verification
 

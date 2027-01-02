@@ -5,7 +5,8 @@
   "notes": [
     "2026-12-24 运行面快照盘点，零部署形态变更；copy 件来源为 best-effort 推断",
     "漂移：upgrade-sentinel.ts 已挂载 plugins 面但不在 install.sh 16 目标清单（收编 pending，本单不改）",
-    "status 语义：deployed＝已落地且消费面在用（仓内执行组件如聚合回归含）；pending＝已落地但部署面缺位（如收编待办）"
+    "status 语义：deployed＝已落地且消费面在用（仓内执行组件如聚合回归含）；pending＝已落地但部署面缺位（如收编待办）",
+    "2027-01-02 sdd-plan-gate 部署判定：BUILTIN-ONLY imports（node:fs/node:child_process）→ symlink 合法（plugin-deployment/topology）；命令面 sdd-lint.md 不在 plugins_face 盘点内，由同目标 install.sh 落 commands 面"
   ],
   "mounts": [
     {"component": "agents-md-guard", "mount": "agents-md-guard.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/agents-md-guard/agents-md-guard.ts", "harness_scope": "opencode"},
@@ -22,6 +23,7 @@
     {"component": "upgrade-sentinel", "mount": "upgrade-sentinel.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/upgrade-sentinel/upgrade-sentinel.ts", "harness_scope": "opencode"},
     {"component": "ocr-queue-gate", "mount": "zz-ocr-queue-gate.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/ocr-queue-gate/ocr-queue-gate.ts", "harness_scope": "opencode"},
     {"component": "policy-inject", "mount": "policy-inject.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/policy-inject/policy-inject.ts", "harness_scope": "opencode"},
+    {"component": "sdd-plan-gate", "mount": "sdd-plan-gate.ts", "mode": "symlink", "source": "/home/guangbin/coding-gates/sdd-plan-gate/sdd-plan-gate.ts", "harness_scope": "opencode"},
     {"component": "policy-inject", "mount": "policy-inject", "mode": "copy", "source": "install.sh mkdir 容器目录（内含 policy.md→仓内 symlink，读时读证）", "harness_scope": "opencode"},
     {"component": "agora", "mount": "agora", "mode": "copy", "source": "best-effort: agora harness（外部，~/.agents-agora-plaza 体系，非 coding-gates）", "harness_scope": "opencode"},
     {"component": "memory", "mount": "memory.ts", "mode": "copy", "source": "best-effort: semantic-memory 控制面插件（文件头自述 cp 安装，非 coding-gates）", "harness_scope": "opencode"},

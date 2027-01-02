@@ -42,6 +42,8 @@ cd coding-gates
 
 **sdd-brief——计划文档派发简表 CLI。** bash＋awk（零外部依赖）：读 writing-plans 计划文档，抽取各任务 **Dispatch:** 字段出对齐简表（id/depends-on/title/parallel/accept），拓扑序（被依赖者在前），依赖引用输入中不存在 id 的行标 `⚠ 未满足`；`--tsv` 直通中间 TSV。供拆层→确认门一览派发粒度。
 
+**sdd-plan-gate——计划文档写时校验闸。** `execute.before` 插件：edit/write/batch_edit 落点在 `docs/superpowers/plans/*.md` 时按新内容 materialize 终态临时文件调 `sdd-lint`，违规拦截写入并回 findings 原文（`SDD_PLAN_GATE_OFF=1` 豁免）；`/sdd-lint` 命令是同一 linter 的按需手跑入口。
+
 **recall-check——写后代码召回自查。** 写查同部件：经验捕获带代码指纹（写），逻辑单元完成后以摘要＋标识符查语义记忆防再踩坑（查）。
 
 **syntax-check——写盘语法闸。** `execute.after` 插件：写/改受检文件后自动跑对应层语法裁决器（10s 超时），失败摘要追加进工具输出当场喂回模型；通过即静默。裁决器缺失该层静默跳过——有映射先代装（`GATES_AUTO_INSTALL=0` 豁免），复检仍缺只 stderr 提示不拦截。
