@@ -18,7 +18,7 @@
 // 真名 opencode_session_create＝ELF 内权限 assert action 名（旧假名 session.create
 // 探针脱靶静默放行）；automation_create＝spike 日志实证（gate-spike.log；
 // 旧形注册表枚举推断被证伪）。agent 字段形按本 harness 工具 schema 实证（session 面 input.agent、
-// automation 面 input.action.agent）。不用 tool.transform：对内建工具未实证。
+// automation 面 input.action.to.subagent，2027-01-02 真机无证探针实证）。不用 tool.transform：对内建工具未实证。
 // 已知盲区（显式接受）：automation code action 运行时 send、shell/CLI 直跑无头
 // 会话不经本闸。
 //
@@ -83,18 +83,24 @@ export default {
           return;
         }
         const a: Record<string, unknown> = event?.input && typeof event.input === "object" ? event.input : {};
-        // agent 字段提取：automation_create 只认 input.action.agent 字段在场（不扫 prompt
-        // 文本；空串按在场拦，OCR L68），缺字段＝不属本闸拦截面（返回放行）；其余平名
-        // 缺省＝空串＝按可写处理（分类 fail-close，与「内错才 fail-open」正交）
-        const act = a.action as { agent?: unknown } | undefined;
+        // agent 字段提取：automation_create 只认 input.action.to.subagent 字段在场（2027-01-02
+        // 真机无证探针实证；不扫 prompt 文本；非 null 非 string 按可写 fail-close，OCR L68），
+        // 缺字段＝不属本闸拦截面（返回放行）；其余平名缺省＝空串＝按可写处理（分类 fail-close，与「内错才 fail-open」正交）
+        const act = a.action as { to?: unknown } | undefined;
         let agent: string | null;
         if (tool === "automation_create") {
-          agent = act && "agent" in act && typeof act.agent === "string" ? act.agent : null;
+          const to = act?.to;
+          if (to && typeof to === "object" && "subagent" in to) {
+            const sub = (to as { subagent?: unknown }).subagent;
+            agent = sub == null ? null : typeof sub === "string" ? sub : "";
+          } else {
+            agent = null;
+          }
         } else {
           agent = typeof a.agent === "string" ? a.agent : "";
         }
         if (agent === null) {
-          if (debug) logF(`[${new Date().toISOString()}] MISS tool=${tool} id=${id} (no action.agent field)`); // 探针留痕：shape 漂移可观测，防误诊为无覆盖
+          if (debug) logF(`[${new Date().toISOString()}] MISS tool=${tool} id=${id} (no action.to.subagent field)`); // 探针留痕：shape 漂移可观测，防误诊为无覆盖
           return;
         }
         if (READ_ONLY_AGENTS.includes(agent.toLowerCase())) return; // 只读豁免

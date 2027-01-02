@@ -9,7 +9,7 @@
 #   a5 注入向量＝marker 路径造成目录（EISDIR）→ 放行且 gate-debug.log 行数差恰 1
 #   a6 opencode_session_create 无 marker → 拒且文案含 marker 绝对路径与 DISPATCH_GATE_OFF
 #   a7 只注册无关工具名 → setup 不崩、零拦截（no-op 断言）
-#   a8 automation.create 携 agent 字段且无 marker → 拒（对照：缺 agent 字段放行；
+#   a8 automation_create 携 action.to.subagent 且无 marker → 拒（对照：explore 放行、无 to.subagent 放行；
 #      mirror：subagent 缺 agent 字段仍拦；无 sessionID 早退放行钉死）
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -95,13 +95,17 @@ catch (e: any) {
 try { await call(h6, "read", { path: "/etc/hostname" }); }
 catch (e: any) { die(1, "a7 unrelated tool gated: " + e?.message); }
 
-// a8 automation.create 携 agent 字段且无 marker → 拒
-try { await call(h6, "automation_create", { action: { agent: "general", prompt: "x" } }, "ses_a6"); die(1, "a8 NOT gated"); }
+// a8 automation_create 携 action.to.subagent 且无 marker → 拒（2027-01-02 真机无证探针实证 schema）
+try { await call(h6, "automation_create", { action: { type: "prompt", prompt: "p", to: { subagent: "general" } } }, "ses_a6"); die(1, "a8 NOT gated"); }
 catch (e: any) { if (!String(e?.message).includes("dispatch-gate")) die(1, "a8 wrong error: " + e?.message); }
 
-// a8 对照：automation.create 无 agent 字段 → 不属拦截面，放行
-try { await call(h6, "automation_create", { action: { prompt: "x" } }, "ses_a6"); }
-catch (e: any) { die(1, "a8-control no-agent field gated: " + e?.message); }
+// a8-readonly：automation_create 携只读 subagent（explore）→ 无 marker 放行
+try { await call(h6, "automation_create", { action: { type: "prompt", prompt: "p", to: { subagent: "explore" } } }, "ses_a6"); }
+catch (e: any) { die(1, "a8-readonly explore gated: " + e?.message); }
+
+// a8-no-subagent：automation_create 无 to.subagent → 不属拦截面，放行
+try { await call(h6, "automation_create", { action: { type: "prompt", prompt: "p" } }, "ses_a6"); }
+catch (e: any) { die(1, "a8-no-subagent gated: " + e?.message); }
 // a8-mirror：subagent 缺 agent 字段 → 按可写拦（分类 fail-close 钉死，防统一成豁免面漏拦）
 try { await call(h6, "subagent", { prompt: "x" }, "ses_a6"); die(1, "agent-less subagent NOT gated"); }
 catch (e: any) { if (!String(e?.message).includes("dispatch-gate")) die(1, "agent-less subagent wrong error: " + e?.message); }
