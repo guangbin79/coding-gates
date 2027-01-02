@@ -1,5 +1,5 @@
 // dispatch-gate-enforcer.ts — OpenCode V2 plugin: gate non-agora delegation
-// faces (subagent / opencode_session_create / automation.create) behind a dispatch-ritual
+// faces (subagent / opencode_session_create / automation_create) behind a dispatch-ritual
 // marker file: HOME/.agents-agora-plaza/state/dispatch-gate/<sessionID>.md.
 // Pattern copied from req-gate-enforcer.ts / genfile-guard.ts（coding-gates 房屋
 // 模式：V2 plain-object default export、execute.before throw 即拦、BUILTIN-ONLY
@@ -16,8 +16,8 @@
 //
 // 拦截面真名（2027-01-02 二进制取证＋真机探针）：subagent 探针实证命中；session 面
 // 真名 opencode_session_create＝ELF 内权限 assert action 名（旧假名 session.create
-// 探针脱靶静默放行）；automation.create＝二进制注册表枚举连排（create/update/pause/
-// resume）。agent 字段形按本 harness 工具 schema 实证（session 面 input.agent、
+// 探针脱靶静默放行）；automation_create＝spike 日志实证（gate-spike.log；
+// 旧形注册表枚举推断被证伪）。agent 字段形按本 harness 工具 schema 实证（session 面 input.agent、
 // automation 面 input.action.agent）。不用 tool.transform：对内建工具未实证。
 // 已知盲区（显式接受）：automation code action 运行时 send、shell/CLI 直跑无头
 // 会话不经本闸。
@@ -31,9 +31,9 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 // 只读豁免集（文件头常量，可配）：只读不写的委托面免闸
 const READ_ONLY_AGENTS = ["explore", "vision"];
 
-// 覆盖名＝运行时真名（证据来源：二进制权限 assert action 名／注册表枚举；2027-01-02
+// 覆盖名＝运行时真名（证据来源：二进制权限 assert action 名／spike 日志；2027-01-02
 // 真机探针实证 subagent 命中、session.create 假名脱靶）
-const GATED_TOOLS = new Set(["subagent", "opencode_session_create", "automation.create"]);
+const GATED_TOOLS = new Set(["subagent", "opencode_session_create", "automation_create"]);
 
 type ToolEvent = { tool?: string; sessionID?: string; input?: Record<string, unknown> };
 
@@ -83,12 +83,12 @@ export default {
           return;
         }
         const a: Record<string, unknown> = event?.input && typeof event.input === "object" ? event.input : {};
-        // agent 字段提取：automation.create 只认 input.action.agent 字段在场（不扫 prompt
+        // agent 字段提取：automation_create 只认 input.action.agent 字段在场（不扫 prompt
         // 文本；空串按在场拦，OCR L68），缺字段＝不属本闸拦截面（返回放行）；其余平名
         // 缺省＝空串＝按可写处理（分类 fail-close，与「内错才 fail-open」正交）
         const act = a.action as { agent?: unknown } | undefined;
         let agent: string | null;
-        if (tool === "automation.create") {
+        if (tool === "automation_create") {
           agent = act && "agent" in act && typeof act.agent === "string" ? act.agent : null;
         } else {
           agent = typeof a.agent === "string" ? a.agent : "";

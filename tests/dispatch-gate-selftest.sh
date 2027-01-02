@@ -96,11 +96,11 @@ try { await call(h6, "read", { path: "/etc/hostname" }); }
 catch (e: any) { die(1, "a7 unrelated tool gated: " + e?.message); }
 
 // a8 automation.create 携 agent 字段且无 marker → 拒
-try { await call(h6, "automation.create", { action: { agent: "general", prompt: "x" } }, "ses_a6"); die(1, "a8 NOT gated"); }
+try { await call(h6, "automation_create", { action: { agent: "general", prompt: "x" } }, "ses_a6"); die(1, "a8 NOT gated"); }
 catch (e: any) { if (!String(e?.message).includes("dispatch-gate")) die(1, "a8 wrong error: " + e?.message); }
 
 // a8 对照：automation.create 无 agent 字段 → 不属拦截面，放行
-try { await call(h6, "automation.create", { action: { prompt: "x" } }, "ses_a6"); }
+try { await call(h6, "automation_create", { action: { prompt: "x" } }, "ses_a6"); }
 catch (e: any) { die(1, "a8-control no-agent field gated: " + e?.message); }
 // a8-mirror：subagent 缺 agent 字段 → 按可写拦（分类 fail-close 钉死，防统一成豁免面漏拦）
 try { await call(h6, "subagent", { prompt: "x" }, "ses_a6"); die(1, "agent-less subagent NOT gated"); }
