@@ -116,10 +116,15 @@ for (const c of [
   "sudo -n opencode service restart", // 无值旗标不连跳
   "sudo -n -u root opencode service restart", // 旗标串不早停
   "sudo -u root -E opencode service restart",
+  "setsid opencode service restart", // 仓内后台家规习语
+  "timeout 30 opencode service restart", // 首个位置参数＝时长
+  "stdbuf -oL opencode service restart",
+  "doas opencode service restart",
   "opencode \\\n  service restart", // bash 续行符：两行拼一条命令
   "echo $(echo $(opencode service restart))", // 嵌套替换最内层会执行
   "bash -c 'export OPENCODE_RESTART_CONSENT=1'; opencode service restart", // 子壳 export 不传播父壳
   "echo $(export OPENCODE_RESTART_CONSENT=1); opencode service restart",
+  "OPENCODE_RESTART_CONSENT=[1] opencode service restart", // 值非字面 1 非同意
 ]) {
   await blocked(c);
 }

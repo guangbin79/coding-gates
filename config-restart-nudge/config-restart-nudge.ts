@@ -196,10 +196,25 @@ export default {
           v = s;
         }
       };
-      // 前缀位扫描：透明启动器（含 exec/command）与 env 赋值逐个走；launcher 后的旗标串不令扫描早停，
-      // 带值旗标按启动器区分连值跳（sudo -u／nice -n／env -u；sudo -n 等无值旗标不跳）。
-      // consent 仅 =1 算（=0/false/其他非同意）；exported＝本段 consent 带 export 前缀；noop＝command -v 只打印不执行
-      const PREFIX = new Set(["export", "env", "nohup", "nice", "sudo", "time", "exec", "command"]);
+      // 前缀位扫描：透明启动器（含 exec/command/setsid/timeout/stdbuf/doas）与 env 赋值逐个走；
+      // launcher 后的旗标串不令扫描早停，带值旗标按启动器区分连值跳（sudo -u／nice -n／env -u／
+      // timeout -k／doas -u；sudo -n 等无值旗标不跳），timeout 首个位置参数恒为时长。
+      // consent 仅 =1 算（=0/false/其他非同意，剥引号不剥包裹符）；exported＝本段 consent 带 export 前缀；
+      // noop＝command -v 只打印不执行
+      const PREFIX = new Set([
+        "export",
+        "env",
+        "nohup",
+        "nice",
+        "sudo",
+        "time",
+        "exec",
+        "command",
+        "setsid",
+        "timeout",
+        "stdbuf",
+        "doas",
+      ]);
       const VAL_FLAG = new Set([
         "sudo: -u",
         "sudo: --user",
@@ -207,23 +222,28 @@ export default {
         "nice: --adjustment",
         "env: -u",
         "env: --unset",
+        "timeout: -k",
+        "timeout: --kill-after",
+        "doas: -u",
       ]);
       const prefixScan = (seg) => {
         let consent = false;
         let exported = false;
         let noop = false;
         let launcher = "";
+        let needDur = false;
         let i = 0;
         while (i < seg.length) {
           const t = seg[i];
           const m = /^OPENCODE_RESTART_CONSENT=(.*)$/.exec(t);
           if (m) {
-            const ok = norm(m[1]) === "1";
+            const ok = m[1].replace(/^["']+/, "").replace(/["']+$/, "") === "1";
             consent = consent || ok;
             exported = exported || (ok && seg.slice(0, i).includes("export"));
             i++;
           } else if (PREFIX.has(t)) {
             launcher = t;
+            needDur = t === "timeout";
             i++;
           } else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) {
             i++;
@@ -231,6 +251,9 @@ export default {
             if (launcher === "command" && (t === "-v" || t === "-V")) noop = true;
             i++;
             if (VAL_FLAG.has(`${launcher}: ${t}`) && i < seg.length && !seg[i].startsWith("-")) i++;
+          } else if (launcher === "timeout" && needDur) {
+            needDur = false;
+            i++; // timeout 首个位置参数＝时长
           } else break;
         }
         return { consent, exported, noop, i };
