@@ -1,5 +1,5 @@
 // dispatch-gate-enforcer.ts — OpenCode V2 plugin: gate non-agora delegation
-// faces (subagent / session.create / automation.create) behind a dispatch-ritual
+// faces (subagent / opencode_session_create / automation.create) behind a dispatch-ritual
 // marker file: HOME/.agents-agora-plaza/state/dispatch-gate/<sessionID>.md.
 // Pattern copied from req-gate-enforcer.ts / genfile-guard.ts（coding-gates 房屋
 // 模式：V2 plain-object default export、execute.before throw 即拦、BUILTIN-ONLY
@@ -14,11 +14,11 @@
 // fail-close，违背「内错 fail-open」设计。非 ENOENT 读取错误（EACCES/EISDIR/…）
 // 一律放行＋无条件留痕。
 //
-// 拦截面平名：subagent 已实证（review-loop-trigger.ts:871 同面同平名，agent 字段
-// 形按本 harness subagent/session.create 工具 schema 实证 input.agent）；task＝
-// v2.0.32 改名前旧平名（同插件双名惯例）；session.create / automation.create
-// 平名未实证——注册后经 debug 留痕观察，探针 MISS 即无覆盖、不报错、不崩。
-// 不用 tool.transform：对内建工具未实证。
+// 拦截面真名（2027-01-02 二进制取证＋真机探针）：subagent 探针实证命中；session 面
+// 真名 opencode_session_create＝ELF 内权限 assert action 名（旧假名 session.create
+// 探针脱靶静默放行）；automation.create＝二进制注册表枚举连排（create/update/pause/
+// resume）。agent 字段形按本 harness 工具 schema 实证（session 面 input.agent、
+// automation 面 input.action.agent）。不用 tool.transform：对内建工具未实证。
 // 已知盲区（显式接受）：automation code action 运行时 send、shell/CLI 直跑无头
 // 会话不经本闸。
 //
@@ -31,7 +31,9 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 // 只读豁免集（文件头常量，可配）：只读不写的委托面免闸
 const READ_ONLY_AGENTS = ["explore", "vision"];
 
-const GATED_TOOLS = new Set(["subagent", "task", "session.create", "automation.create"]); // task＝v2.0.32 改名前旧平名（review-loop-trigger:871 同款双名，改名漂移防漏）
+// 覆盖名＝运行时真名（证据来源：二进制权限 assert action 名／注册表枚举；2027-01-02
+// 真机探针实证 subagent 命中、session.create 假名脱靶）
+const GATED_TOOLS = new Set(["subagent", "opencode_session_create", "automation.create"]);
 
 type ToolEvent = { tool?: string; sessionID?: string; input?: Record<string, unknown> };
 

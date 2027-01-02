@@ -7,7 +7,7 @@
 #   a3 有 marker＋general → 放行（含 0 字节 marker＝存在性契约）
 #   a4 DISPATCH_GATE_OFF=1 → 钩子零注册
 #   a5 注入向量＝marker 路径造成目录（EISDIR）→ 放行且 gate-debug.log 行数差恰 1
-#   a6 session.create 无 marker → 拒且文案含 marker 绝对路径与 DISPATCH_GATE_OFF
+#   a6 opencode_session_create 无 marker → 拒且文案含 marker 绝对路径与 DISPATCH_GATE_OFF
 #   a7 只注册无关工具名 → setup 不崩、零拦截（no-op 断言）
 #   a8 automation.create 携 agent 字段且无 marker → 拒（对照：缺 agent 字段放行；
 #      mirror：subagent 缺 agent 字段仍拦；无 sessionID 早退放行钉死）
@@ -83,9 +83,9 @@ catch (e: any) { die(1, "a5 gated on EISDIR: " + e?.message); }
 const diff = logLines() - before;
 if (diff !== 1) die(1, `a5 log line diff=${diff} (want 1)`);
 
-// a6 session.create 无 marker → 拒且文案含 marker 绝对路径与 DISPATCH_GATE_OFF
+// a6 opencode_session_create 无 marker → 拒且文案含 marker 绝对路径与 DISPATCH_GATE_OFF
 const h6 = mk(); // 新 sessionID，marker 不在场
-try { await call(h6, "session.create", { agent: "general", title: "x" }, "ses_a6"); die(1, "a6 NOT gated"); }
+try { await call(h6, "opencode_session_create", { agent: "general", title: "x" }, "ses_a6"); die(1, "a6 NOT gated"); }
 catch (e: any) {
     const msg = String(e?.message);
     if (!msg.includes(`${MARKER_DIR}/ses_a6.md`) || !msg.includes("DISPATCH_GATE_OFF")) die(1, "a6 wrong error: " + msg);
@@ -111,7 +111,7 @@ catch (e: any) { die(1, "no-sessionID gated: " + e?.message); }
 console.log("behavior-ok");
 EOF
 if out="$(HOME="$SCRATCH" bun run "$SCRATCH/behavior.ts" 2>&1)"; then
-    ok "a1/a2/a3/a5/a6/a7/a8＋a8 对照（含 EISDIR fail-open 行差恰 1、session.create 文案三要素）"
+    ok "a1/a2/a3/a5/a6/a7/a8＋a8 对照（含 EISDIR fail-open 行差恰 1、opencode_session_create 文案三要素）"
 else
     bad "行为断言失败: $out"
 fi
