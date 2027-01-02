@@ -119,6 +119,7 @@ for (const c of [
   "setsid opencode service restart", // 仓内后台家规习语
   "timeout 30 opencode service restart", // 首个位置参数＝时长
   "stdbuf -oL opencode service restart",
+  "stdbuf -o L opencode service restart", // 分离值旗标
   "doas opencode service restart",
   "opencode \\\n  service restart", // bash 续行符：两行拼一条命令
   "echo $(echo $(opencode service restart))", // 嵌套替换最内层会执行

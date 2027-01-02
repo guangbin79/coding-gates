@@ -225,6 +225,9 @@ export default {
         "timeout: -k",
         "timeout: --kill-after",
         "doas: -u",
+        "stdbuf: -o",
+        "stdbuf: -i",
+        "stdbuf: -e",
       ]);
       const prefixScan = (seg) => {
         let consent = false;
