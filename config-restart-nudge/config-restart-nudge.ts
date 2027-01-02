@@ -25,6 +25,14 @@
 //         RESTART_NUDGE_DEBOUNCE_S（默认 3）、RESTART_NUDGE_COOLDOWN_S（默认 600）。
 // 调试：RESTART_NUDGE_DEBUG=1 → 行为/错误落 ${XDG_STATE_HOME:-~/.local/state}/opencode-restart-nudge.log。
 //
+// 重启拦截闸（2026-01-02 增设）：重启/停服前先分析是否打断在跑会话——execute.before 挂 bash/shell 面，
+// 识别 opencode service restart/stop（绝对/相对路径、env 前缀、export、&&/;/|/|| 多段、bash/sh -c 内嵌；
+// 引号感知切分——echo/grep/status/--help 文本与查询不误拦）；命中即读名册，busy 且写入进程仍活的会话
+// 在场 → throw 拦截并列明细（sessionID＋session.get best-effort 标题/目录＋时长，失败不阻断），用户明确
+// 同意（OPENCODE_RESTART_CONSENT=1，=0/false 非同意，严禁模型擅自加）才放行；无 busy 放行＋debug；
+// 名册非 ENOENT 错/内部异常 → fail-open 放行＋无条件日志（房屋模式）。仅 ctx?.tool?.hook 在场注册；
+// Kill switch: RESTART_GATE_OFF=1。
+//
 // 重启恢复（2026-11-11 增设，TDD 先红后绿）：
 // - opencode serve 重启会打断执行中的会话（shell/构建任务）；本插件经 XDG state 名册
 //   （opencode-restart-resume.json，per-sid 墓碑 {ts, state:"busy"|"resume"|"gone"}）记账，
@@ -129,6 +137,141 @@ export default {
         /* best-effort：记账失败＝该会话可能不被复活，可接受 */
       }
     };
+
+    // ---- 重启拦截闸（execute.before，bash/shell 面，2026-01-02 增设）：重启/停服前分析是否打断在跑会话 ----
+    // 命中 opencode service restart/stop → 读名册，busy 且写入进程仍活的会话在场即 throw 拦截并列明细；
+    // 用户明确同意（OPENCODE_RESTART_CONSENT=1，=0/false 非同意）放行；无 busy 放行＋debug；
+    // 名册非 ENOENT 错误/内部异常 → fail-open 放行＋无条件日志（房屋模式）。kill switch: RESTART_GATE_OFF=1。
+    if (process.env.RESTART_GATE_OFF !== "1" && typeof ctx?.tool?.hook === "function") {
+      // 引号感知切分：段分隔（&&/||/;/|/&）与 token 均不在引号内断开——echo "opencode service restart" 等文本不误拦
+      const segments = (cmd) => {
+        const segs = [];
+        let cur = [];
+        let tok = "";
+        let q = "";
+        const endTok = () => {
+          if (tok) cur.push(tok);
+          tok = "";
+        };
+        const endSeg = () => {
+          endTok();
+          if (cur.length) segs.push(cur);
+          cur = [];
+        };
+        const s = String(cmd);
+        for (let i = 0; i < s.length; i++) {
+          const c = s[i];
+          if (q) {
+            tok += c;
+            if (c === q) q = "";
+          } else if (c === '"' || c === "'") {
+            tok += c;
+            q = c;
+          } else if (c === ";" || c === "|" || c === "&") {
+            endSeg();
+            if (s[i + 1] === c) i++;
+          } else if (/\s/.test(c)) endTok();
+          else tok += c;
+        }
+        endSeg();
+        return segs;
+      };
+      const unq = (t) => t.replace(/^["']/, "").replace(/["']$/, "");
+      // 前缀位扫描：export/透明启动器/env 赋值逐个走——consent 只认赋值位（echo 参数位不算同意），
+      // 返回首个命令 token 下标
+      const prefixScan = (seg) => {
+        let consent = false;
+        let i = 0;
+        const PREFIX = new Set(["export", "env", "nohup", "nice", "sudo", "time"]);
+        while (i < seg.length && (PREFIX.has(seg[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(seg[i]))) {
+          const m = /^OPENCODE_RESTART_CONSENT=(.*)$/.exec(seg[i]);
+          if (m) consent = ["1", "true"].includes(unq(m[1]).toLowerCase()); // =0/=false/其他一律非同意
+          i++;
+        }
+        return { consent, i };
+      };
+      // 名册 busy 扫描：ENOENT＝无在册 → 空；其余读/解析错误上抛 → 外层 fail-open＋无条件日志
+      const busyList = () => {
+        let raw = "";
+        try {
+          raw = readFileSync(rosterPath, "utf8");
+        } catch (e) {
+          if (e?.code === "ENOENT") return [];
+          throw e;
+        }
+        const v = JSON.parse(raw); // 损坏档 throw → fail-open
+        if (!v || typeof v !== "object" || Array.isArray(v)) return [];
+        return Object.entries(v)
+          .filter(([sid, t]) => !!sid && t && typeof t === "object" && t.state === "busy" && writerAlive(t.pid))
+          .map(([sid, t]) => ({ sid, ts: Number(t.ts) || 0 }));
+      };
+      const isRestartCmd = (segs) => {
+        for (const seg of segs) {
+          // bash/sh -c 内嵌脚本：剥引号后重切递归（'opencode service restart' 整 token 需还原成命令串）
+          if (/^(bash|sh|zsh)$/.test(seg[0] || "")) {
+            const ci = seg.findIndex((t, i) => i > 0 && !t.startsWith("-"));
+            if (ci > 1 && seg.slice(1, ci).every((t) => t.startsWith("-"))) {
+              if (isRestartCmd(segments(seg.slice(ci).map(unq).join(" ")))) return true;
+              continue;
+            }
+          }
+          // 命令位＝前缀位之后的 token；basename 恰为 opencode 且后随 service restart/stop
+          const { i } = prefixScan(seg);
+          const base = unq(seg[i] || "")
+            .split("/")
+            .pop();
+          if (base === "opencode" && seg[i + 1] === "service" && (seg[i + 2] === "restart" || seg[i + 2] === "stop"))
+            return true;
+        }
+        return false;
+      };
+      const hasConsent = (segs) => segs.some((seg) => prefixScan(seg).consent);
+      ctx.tool.hook("execute.before", async (event) => {
+        let block = "";
+        try {
+          const tool = String(event?.tool || "").toLowerCase();
+          if (tool !== "bash" && tool !== "shell") return;
+          const cmd = event?.input && typeof event.input === "object" ? String(event.input.command || "") : "";
+          if (!cmd) return;
+          const segs = segments(cmd);
+          if (!isRestartCmd(segs)) return;
+          if (hasConsent(segs)) {
+            dbg(`restart allowed by explicit consent: ${cmd}`);
+            return;
+          }
+          const busy = busyList();
+          if (!busy.length) {
+            dbg(`restart allowed, no busy sessions: ${cmd}`);
+            return;
+          }
+          const lines = [];
+          for (const b of busy) {
+            const parts = [];
+            try {
+              const s = await ctx.session.get({ sessionID: b.sid });
+              if (s?.title) parts.push(`标题「${s.title}」`);
+              if (s?.directory) parts.push(`目录 ${s.directory}`);
+            } catch {
+              /* best-effort：会话明细不可得不阻断拦截 */
+            }
+            if (b.ts > 0) {
+              const mins = Math.round((Date.now() - b.ts) / 60000);
+              parts.push(mins >= 1 ? `已运行约 ${mins} 分钟` : "刚刚开始执行");
+            }
+            lines.push(`- ${b.sid}${parts.length ? `（${parts.join(" · ")}）` : ""}`);
+          }
+          block =
+            `[config-restart-nudge] 已拦截重启/停服：OpenCode 有 ${busy.length} 个会话任务正在执行，重启会打断它们：\n` +
+            `${lines.join("\n")}\n` +
+            "除非用户明确同意重启，否则禁止执行。放行方式：先征得用户明确同意，再在命令前附加环境变量执行，" +
+            "如 `OPENCODE_RESTART_CONSENT=1 opencode service restart`；严禁未经用户明确同意擅自添加该环境变量。";
+        } catch (e) {
+          log("error", `restart-gate evaluation failed, fail-open: ${e?.message}`);
+          return;
+        }
+        if (block) throw new Error(block);
+      });
+    }
 
     // ---- watch 集构建：配置根 ＋ plugins 条目的 realpath 目录（symlink 源侧）----
     const watchers = new Map(); // dir -> FSWatcher
@@ -378,7 +521,8 @@ export default {
         const text =
           `⚠ 检测到 OpenCode 配置/插件/MCP 变更（${shown}${more}）。这些变更须执行 ` +
           "`opencode service restart` 后才生效——TUI 重启不重载常驻 server，插件模块缓存持旧。" +
-          "请向用户说明，并在用户方便时执行重启（重启前新插件/配置不生效）。";
+          "请向用户说明，并在用户方便时执行重启（重启前新插件/配置不生效）。" +
+          "重启前本插件会自动检查各会话任务状态：若有任务在跑会暂缓重启并提示，待空闲或经用户明确同意（OPENCODE_RESTART_CONSENT=1）后再重启。";
         try {
           await ctx.session.prompt({ sessionID: sid, text });
           for (const f of files) changed.delete(f); // 只清已交付项：期间新到的变更留待下轮
