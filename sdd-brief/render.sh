@@ -9,6 +9,7 @@ awk -F'\t' '
     function pad(w,    s) { s = ""; while (length(s) < w) s = s " "; return s }
     {
         if (NF == 0) next
+        gsub(/[\000-\010\012-\037\177]/, "", $0) # 剥控制字符（保 TAB 分隔）防 OSC/ANSI/CR 终端注入——计划文档不可信（终闸 R2-C-W1）
         n++
         rid[n] = $1; ttl[n] = $2; dep[n] = $3; acc[n] = $4; psv[n] = $5
         t = $3; gsub(/[][]/, "", t); gsub(/ /, "", t)

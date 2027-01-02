@@ -41,7 +41,8 @@ printf '%s\n' "$out" | grep -q '^3 .*⚠ 未满足' && ok gap-marker ||
 printf '%s\n' "$out" | grep -E '^1 .*⚠|^2 .*⚠' && bad clean-rows "行 1/2 不应带标记" || ok clean-rows
 
 # 5. 空输入 → 空输出 exit 0
-empty=$(printf '' | bash "$R"); rrc=$?
+empty=$(printf '' | bash "$R")
+rrc=$?
 [ "$rrc" -eq 0 ] && [ -z "$empty" ] && ok empty-input ||
     bad empty-input "rc=$rrc out=$empty"
 
@@ -69,5 +70,6 @@ tsv=$("$E" --tsv "$FIX/plan.md") && ok tsv-exit0 || bad tsv-exit0 "--tsv 非零�
     [ "$(printf '%s\n' "$tsv" | awk -F'\t' 'NF != 5 { c++ } END { print c + 0 }')" -eq 0 ] &&
     ok tsv-shape || bad tsv-shape "$tsv"
 
+printf '1\tevil\033[31m\t\ta.sh\tyes\n' | bash "$R" | grep -q "$(printf '\033')" && bad sanitize "控制字符穿透输出面" || ok sanitize
 [ "$fails" -eq 0 ] && echo "ALL PASS" || echo "$fails FAILED"
 exit "$fails"
