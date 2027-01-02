@@ -41,8 +41,9 @@ printf '%s\n' "$out" | grep -q '^3 .*⚠ 未满足' && ok gap-marker ||
 printf '%s\n' "$out" | grep -E '^1 .*⚠|^2 .*⚠' && bad clean-rows "行 1/2 不应带标记" || ok clean-rows
 
 # 5. 空输入 → 空输出 exit 0
-empty=$(printf '' | bash "$R") && [ -z "$empty" ] && ok empty-input ||
-    bad empty-input "rc=$? out=$empty"
+empty=$(printf '' | bash "$R"); rrc=$?
+[ "$rrc" -eq 0 ] && [ -z "$empty" ] && ok empty-input ||
+    bad empty-input "rc=$rrc out=$empty"
 
 # 6. 端到端 sdd-brief.sh <md>
 cat >"$FIX/plan.md" <<'EOF'
@@ -59,6 +60,8 @@ EOF
 e2e=$("$E" "$FIX/plan.md") && ok e2e-exit0 || bad e2e-exit0 "sdd-brief.sh 非零退出"
 printf '%s\n' "$e2e" | grep -q '先行' && printf '%s\n' "$e2e" | grep -q '后续' &&
     ok e2e-rows || bad e2e-rows "端到端缺任务标题: $e2e"
+ln -s "$E" "$FIX/sdd-brief" && "$FIX/sdd-brief" "$FIX/plan.md" >/dev/null && # 部署态：经 symlink 调用
+    ok e2e-symlink || bad e2e-symlink "经部署 symlink 调用非零退出"
 
 # 7. --tsv 直通 extract 输出（TSV 五字段）
 tsv=$("$E" --tsv "$FIX/plan.md") && ok tsv-exit0 || bad tsv-exit0 "--tsv 非零退出"

@@ -2,6 +2,7 @@
 # sdd-brief render——Dispatch TSV(stdin: id/title/depends-on/accept/parallel-safe) → 对齐派发简表
 # 列序 id/depends-on/title/parallel/accept；拓扑序（被依赖者在前）；depends-on 引用输入中不存在
 # id 的行标题附 ⚠ 未满足；空输入空输出 exit 0。depends-on 形如 [n] 或 n,n（none 已由 extract 折空串）。
+# 列宽按 awk length()（gawk 计字符、mawk/busybox 计字节）——CJK 标题仅近似对齐，ASCII 列精确。
 set -u
 
 awk -F'\t' '
