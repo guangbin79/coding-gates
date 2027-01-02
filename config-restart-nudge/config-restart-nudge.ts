@@ -169,10 +169,14 @@ export default {
             tok += c;
             q = c;
           } else if (c === "\\") {
-            tok += c;
-            if (i + 1 < s.length) {
-              tok += s[i + 1];
-              i++;
+            if (s[i + 1] === "\n") {
+              i += 2; // bash 续行符：吞掉 \<LF>，两行拼一条命令
+            } else {
+              tok += c;
+              if (i + 1 < s.length) {
+                tok += s[i + 1];
+                i++;
+              }
             }
           } else if (c === "\n" || c === ";" || c === "|" || c === "&") {
             endSeg();
@@ -192,13 +196,23 @@ export default {
           v = s;
         }
       };
-      // 前缀位扫描：透明启动器（含 exec/command）与 env 赋值逐个走；启动器紧跟的旗标不令扫描早停
-      // （带值旗标 -u/-n 连值同跳）。consent 仅 =1 算（=0/false/其他非同意）；exported＝本段 consent 带 export 前缀
+      // 前缀位扫描：透明启动器（含 exec/command）与 env 赋值逐个走；launcher 后的旗标串不令扫描早停，
+      // 带值旗标按启动器区分连值跳（sudo -u／nice -n／env -u；sudo -n 等无值旗标不跳）。
+      // consent 仅 =1 算（=0/false/其他非同意）；exported＝本段 consent 带 export 前缀；noop＝command -v 只打印不执行
       const PREFIX = new Set(["export", "env", "nohup", "nice", "sudo", "time", "exec", "command"]);
-      const VAL_FLAG = new Set(["-u", "--user", "-n", "--adjustment"]);
+      const VAL_FLAG = new Set([
+        "sudo: -u",
+        "sudo: --user",
+        "nice: -n",
+        "nice: --adjustment",
+        "env: -u",
+        "env: --unset",
+      ]);
       const prefixScan = (seg) => {
         let consent = false;
         let exported = false;
+        let noop = false;
+        let launcher = "";
         let i = 0;
         while (i < seg.length) {
           const t = seg[i];
@@ -208,14 +222,18 @@ export default {
             consent = consent || ok;
             exported = exported || (ok && seg.slice(0, i).includes("export"));
             i++;
-          } else if (PREFIX.has(t) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) {
+          } else if (PREFIX.has(t)) {
+            launcher = t;
             i++;
-          } else if (t.startsWith("-") && i > 0 && PREFIX.has(seg[i - 1])) {
+          } else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) {
             i++;
-            if (VAL_FLAG.has(t) && i < seg.length && !seg[i].startsWith("-")) i++;
+          } else if (launcher && t.startsWith("-")) {
+            if (launcher === "command" && (t === "-v" || t === "-V")) noop = true;
+            i++;
+            if (VAL_FLAG.has(`${launcher}: ${t}`) && i < seg.length && !seg[i].startsWith("-")) i++;
           } else break;
         }
-        return { consent, exported, i };
+        return { consent, exported, noop, i };
       };
       // 名册 busy 扫描：ENOENT＝无在册 → 空；其余读/解析错误上抛 → 外层 fail-open＋无条件日志
       const busyList = () => {
@@ -234,16 +252,38 @@ export default {
       };
       // 命中＋同意一并分析：consent 只累计到命中段及之前（同段前缀赋值恒有效；跨段仅 export 前缀
       // 生效——子进程只继承 export），bash/sh/zsh -c 与 eval 内嵌脚本、$()/反引号替换内容递归。
-      // 输入单调缩短（内层恒为子串）必终止。
+      // 子上下文（替换体/内嵌脚本）自身不向外传播 consent/exported（子壳 export 不影响父壳）。
+      // 最内层迭代剥析 $()/反引号（单引号内＝字面文本只剥语法不递归，双引号内会执行照常递归）；
+      // 每轮严格缩短输入必终止。
+      const quoteAt = (s, pos) => {
+        let q = "";
+        for (let i = 0; i < pos; i++) {
+          const c = s[i];
+          if (c === "\\") i++;
+          else if (q) {
+            if (c === q) q = "";
+          } else if (c === '"' || c === "'") q = c;
+        }
+        return q;
+      };
       const analyze = (cmd, inherited = false) => {
         let exported = inherited;
-        for (const m of String(cmd).matchAll(/`([^`]*)`|\$\(([^)]*)\)/g)) {
-          const r = analyze(m[1] ?? m[2], exported);
-          if (r.hit) return r;
-          if (r.consent) exported = true;
+        let rest = String(cmd);
+        for (;;) {
+          const m = /`[^`]*`|\$\([^()]*\)/.exec(rest);
+          if (!m) break;
+          const body = m[0].startsWith("$(") ? m[0].slice(2, -1) : m[0].slice(1, -1);
+          if (quoteAt(rest, m.index) === "'") {
+            rest = rest.slice(0, m.index) + body + rest.slice(m.index + m[0].length);
+          } else {
+            const r = analyze(body, exported);
+            if (r.hit) return r;
+            rest = `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}`;
+          }
         }
-        for (const seg of segments(cmd)) {
+        for (const seg of segments(rest)) {
           const p = prefixScan(seg);
+          if (p.noop) continue; // command -v 只打印路径，段内不可能执行 opencode
           const base = norm(seg[p.i] || "")
             .split("/")
             .pop();
@@ -260,7 +300,6 @@ export default {
             if (ci > p.i && (base === "eval" || (flags.length > 0 && flags.every((t) => t.startsWith("-"))))) {
               const r = analyze(seg.slice(ci).map(norm).join(" "), exported || p.consent);
               if (r.hit) return r;
-              if (r.consent) exported = true;
             }
           }
         }

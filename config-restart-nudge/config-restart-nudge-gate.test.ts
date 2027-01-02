@@ -113,6 +113,13 @@ for (const c of [
   "sudo -u root opencode service restart",
   "env -i opencode service restart",
   "nice -n 5 opencode service restart",
+  "sudo -n opencode service restart", // 无值旗标不连跳
+  "sudo -n -u root opencode service restart", // 旗标串不早停
+  "sudo -u root -E opencode service restart",
+  "opencode \\\n  service restart", // bash 续行符：两行拼一条命令
+  "echo $(echo $(opencode service restart))", // 嵌套替换最内层会执行
+  "bash -c 'export OPENCODE_RESTART_CONSENT=1'; opencode service restart", // 子壳 export 不传播父壳
+  "echo $(export OPENCODE_RESTART_CONSENT=1); opencode service restart",
 ]) {
   await blocked(c);
 }
@@ -126,6 +133,8 @@ for (const c of [
   "grep 'opencode service restart' notes.txt",
   "echo hello && grep opencode service restart x.txt",
   "echo a\\; opencode service restart", // \; 是转义字符非分隔符，不拆段
+  "echo '$(opencode service restart)'", // 单引号字面量不执行
+  "command -v opencode service restart", // command -v 只打印路径
 ]) {
   await allowed(c);
 }
