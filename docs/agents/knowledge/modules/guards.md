@@ -41,6 +41,7 @@
 - 豁免：只读 agent 集 {explore, vision}（文件头常量）；DISPATCH_GATE_OFF=1 服务级 kill switch；marker 在场
 - 溯源：2027-01-02 用户裁定补派发面缺口（非 agora 面委托绕过三可定档），取代待事故反射化；派发前只读评审五处改单吸收
 - 已知盲区（显式接受）：automation code action 运行时 send、shell/CLI 直跑无头会话不经本闸
+- 结构性盲区补记（2027-01-02 真机探针实证）：session.create 与 automation.create 两面经 code mode 桥暴露、不走 execute.before 钩子管线，闸结构性不可见（换注册名无效，opencode_session_create／automation.create 双探针均漏），此两面维持 prompt 层软规则兜底（session.create 仅限用户显式要求／automation 需主动建单），agora 面与 subagent 面硬闸覆盖不变
 
 ## 增补：git-guard add 冲突标记咽喉闸（2026-12-10）
 
